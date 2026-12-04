@@ -5,7 +5,9 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 
+
 public class PathFinder {
+
     private static final int[][] NEIGHBOR_OFFSETS = {
             {-1, 0}, {1, 0}, {0, -1}, {0, 1}
     };
@@ -13,13 +15,16 @@ public class PathFinder {
     private final GameMap map;
 
     public PathFinder(GameMap map) {
+
         if (map == null) {
             throw new IllegalArgumentException("The map is required");
         }
+
         this.map = map;
     }
 
     public List<PlayerPosition> findPath(int startRow, int startColumn, int targetRow, int targetColumn) {
+
         if (!map.isWalkable(startRow, startColumn) || !map.isWalkable(targetRow, targetColumn)) {
             return new ArrayList<>();
         }
@@ -33,39 +38,55 @@ public class PathFinder {
         queue.addLast(start);
 
         while (!queue.isEmpty()) {
+
             PlayerPosition current = queue.removeFirst();
+
             if (current.getRow() == targetRow && current.getColumn() == targetColumn) {
                 return buildPath(previous, start, current);
             }
+
             addUnvisitedNeighbors(current, previous, queue);
+
         }
 
         return new ArrayList<>();
     }
 
+    // Добавляем соседние клетки, в которые можем пойти
     private void addUnvisitedNeighbors(PlayerPosition current, PlayerPosition[][] previous,
                                        Deque<PlayerPosition> queue) {
+
         int row = (int) current.getRow();
         int column = (int) current.getColumn();
 
         for (int[] offset : NEIGHBOR_OFFSETS) {
+
             int nextRow = row + offset[0];
             int nextColumn = column + offset[1];
+
             if (map.isWalkable(nextRow, nextColumn) && previous[nextRow][nextColumn] == null) {
                 previous[nextRow][nextColumn] = current;
                 queue.addLast(new PlayerPosition(nextRow, nextColumn));
             }
+
         }
     }
 
+    // Тут собираем путь до клетки, в которую кликнули, в обратном порядке через previous, то есть сначала кладем последнюю клетку
+    // в которую мы должны прийти, потом по нашему previous смотрим, откуда мы пришли в эту клетку и так собираем путь до конца,
+    // пока не дойдем до начальной клетки, откуда начали
     private List<PlayerPosition> buildPath(PlayerPosition[][] previous, PlayerPosition start,
                                            PlayerPosition target) {
+
         Deque<PlayerPosition> path = new ArrayDeque<>();
+
         PlayerPosition current = target;
+
         while (current != start) {
             path.addFirst(current);
             current = previous[(int) current.getRow()][(int) current.getColumn()];
         }
+
         return new ArrayList<>(path);
     }
 }
