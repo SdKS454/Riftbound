@@ -1,22 +1,35 @@
 package ru.itis.ui;
 
 import javax.swing.JPanel;
+import javax.swing.Timer;
 import java.awt.Color;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.util.ArrayList;
+import java.util.List;
 
 import ru.itis.game.GameMap;
+import ru.itis.game.PathFinder;
+import ru.itis.game.PlayerMovement;
+import ru.itis.game.PlayerPosition;
 
 public class GamePanel extends JPanel {
     private static final int HALF_CELL_WIDTH = 32;
     private static final int HALF_CELL_HEIGHT = 16;
+    private static final int PLAYER_DIAMETER = 18;
+    private static final int MOVEMENT_DELAY_MS = 16;
+    private static final double MOVEMENT_STEP = 0.05;
     private static final Color WALKABLE_COLOR = new Color(81, 122, 102);
     private static final Color WALL_COLOR = new Color(155, 112, 88);
     private static final Color SELECTED_COLOR = new Color(226, 195, 101);
+    private static final Color PLAYER_COLOR = new Color(120, 190, 255);
 
     private final GameMap map;
+    private final PathFinder pathFinder;
+    private final PlayerMovement playerMovement;
+    private final Timer movementTimer;
     private int selectedRow = -1;
     private int selectedColumn = -1;
 
@@ -25,6 +38,9 @@ public class GamePanel extends JPanel {
             throw new IllegalArgumentException("The map is required");
         }
         this.map = map;
+        this.pathFinder = new PathFinder(map);
+        this.playerMovement = map.isWalkable(0, 0) ? new PlayerMovement(new PlayerPosition(0, 0)) : null;
+        this.movementTimer = new Timer(MOVEMENT_DELAY_MS, event -> movePlayer());
         setBackground(new Color(28, 32, 36));
         addMouseListener(new MouseAdapter() {
             @Override
@@ -40,6 +56,7 @@ public class GamePanel extends JPanel {
     protected void paintComponent(Graphics graphics) {
         super.paintComponent(graphics);
 
+        // Вот эти 2 переменные - это мы вычисляем центр первой клетки, чтобы потом карту примерно по центру построить, чтобы по красоте было
         int originX = getOriginX();
         int originY = getOriginY();
 
@@ -47,8 +64,8 @@ public class GamePanel extends JPanel {
         try {
             for (int row = 0; row < map.getRowCount(); row++) {
                 for (int column = 0; column < map.getColumnCount(); column++) {
-                    int x = originX + (column - row) * HALF_CELL_WIDTH;
-                    int y = originY + (column + row) * HALF_CELL_HEIGHT;
+                    int x = toScreenX(row, column, originX);
+                    int y = toScreenY(row, column, originY);
                     Color color = map.isWalkable(row, column) ? WALKABLE_COLOR : WALL_COLOR;
                     if (row == selectedRow && column == selectedColumn) {
                         color = SELECTED_COLOR;
@@ -56,35 +73,114 @@ public class GamePanel extends JPanel {
                     drawCell(canvas, x, y, color);
                 }
             }
+            drawPlayer(canvas, originX, originY);
         } finally {
             canvas.dispose();
         }
     }
 
     private int getOriginX() {
+
+        // Допустим карта 6 на 8(6 строк, 8 столбцов), в ""widthDifference"" получим отриц число и умножим на ширину одной клетки, итого будет -32,
+        // после берем ширину нашего компонента прибавляем разницу в пикселях ширины строк и столбцов, и делим на 2, чтобы найти центр,
+        // надо учитывать разницу, потому что иначе у нас не совсем по центру будет, а так мы учитваем, что ,например, у нас стоблцов больше
+        // карта из-за этого более протянутая вправо, из-за этого нам надо левее центр первой клетки поставить, чтобы она визуально была по центру
+        // Ну а делим на 2, потому что надо, чтобы по центру было
+
         int widthDifference = (map.getRowCount() - map.getColumnCount()) * HALF_CELL_WIDTH;
         return (getWidth() + widthDifference) / 2;
     }
 
     private int getOriginY() {
+
+        // тут все проще, каждый столбец и строка тянут нашу карту вниз, то есть при добавлении столбца, там ромбики все будут спускаться вниз
+        // там у них у все по +16 будет по y, потому что мы таким образом их ставим, чтобы у них 1 ребро общее было, поэтому там всегда увеличение будет по y
+        // ну и со строкой та же логика, поэтому мы складываем строки и столбцы, чтобы получить сколько раз по 16 мы спустились вниз, после этого из общей высоты
+        // вычитаем высоту карты, делим на 2, чтобы найти центр первой клетки и + 16, потому что нам нужен центр по y первого ромба, а не y его верхушки
+        // + 16, потому что у компонента начало координат в левом верхнем углу, соответственно при движении вниз y увеличивается
+
         int mapHeight = (map.getRowCount() + map.getColumnCount()) * HALF_CELL_HEIGHT;
         return (getHeight() - mapHeight) / 2 + HALF_CELL_HEIGHT;
     }
 
+    private int toScreenX(double row, double column, int originX) {
+
+        // Так как добавление строки уменьшает x на 32, потому что ну мы там по сути вниз влево будем ромбики ставить при новых строках, поэтому x уменьшаться будет
+        // а столбец будет добавлять ромбики вправо вниз, поэтому + 32, и мы вычитам из столбцов строки, получаем на сколько мы сместились по x относительно центра первой клетки
+
+        return (int) Math.round(originX + (column - row) * HALF_CELL_WIDTH);
+    }
+
+    private int toScreenY(double row, double column, int originY) {
+
+        //Тут та же логика, только у нас и столбец, и строка добавляют ромбики вниз, поэтому тут все складывается
+
+        return (int) Math.round(originY + (column + row) * HALF_CELL_HEIGHT);
+    }
+
     private void selectCellAt(int x, int y) {
+
+        // Тут смотрим насколько по x и y мы ушли от центра первой клетки при клике на какую-то, переводим пиксели в индексы нашей карты( карта - двумерный массив)
+        // Делим с double, чтобы сохранить дробную часть, если мы кликнули не в центр клетки
+
         double horizontalOffset = (x - getOriginX()) / (double) HALF_CELL_WIDTH;
         double verticalOffset = (y - getOriginY()) / (double) HALF_CELL_HEIGHT;
+
+        // Когда ищем строку вычитаем строки и столбцы, потому что опять же, добавление строки уводит ромбы на -32, а столбцы на +32
+        // Делим на 2, потому что мы считаем наше движение и по вертикали и по горизонтали, а нам нужно только по горизонтали
+        // Со столбцом то же самое, ну там + потому что y всегда увеличиваются при добавлении строки/столбца
+
         int row = (int) Math.round((verticalOffset - horizontalOffset) / 2);
         int column = (int) Math.round((verticalOffset + horizontalOffset) / 2);
 
-        if (map.isWalkable(row, column)) {
-            selectedRow = row;
-            selectedColumn = column;
-            repaint();
+        if (!map.isWalkable(row, column) || (row == selectedRow && column == selectedColumn)) {
+            return;
         }
+        if (playerMovement == null || !setMovementTarget(row, column)) {
+            return;
+        }
+
+        selectedRow = row;
+        selectedColumn = column;
+        repaint();
+    }
+
+    private boolean setMovementTarget(int row, int column) {
+        PlayerPosition position = playerMovement.getPosition();
+        int startRow = (int) Math.round(position.getRow());
+        int startColumn = (int) Math.round(position.getColumn());
+        List<PlayerPosition> path = pathFinder.findPath(startRow, startColumn, row, column);
+        if (path.isEmpty() && (startRow != row || startColumn != column)) {
+            return false;
+        }
+
+        if (position.getRow() != startRow || position.getColumn() != startColumn) {
+            path = new ArrayList<>(path);
+            path.add(0, new PlayerPosition(startRow, startColumn));
+        }
+
+        playerMovement.setPath(path);
+        if (path.isEmpty()) {
+            movementTimer.stop();
+        } else {
+            movementTimer.start();
+        }
+        return true;
+    }
+
+    private void movePlayer() {
+        playerMovement.move(MOVEMENT_STEP);
+        PlayerPosition position = playerMovement.getPosition();
+        if (position.getRow() == selectedRow && position.getColumn() == selectedColumn) {
+            movementTimer.stop();
+        }
+        repaint();
     }
 
     private void drawCell(Graphics2D canvas, int x, int y, Color color) {
+
+        //Считаем коорды ромба, его центр, верхняя и нижняя точки, правая и левая точки
+
         int[] xPoints = {x, x + HALF_CELL_WIDTH, x, x - HALF_CELL_WIDTH};
         int[] yPoints = {y - HALF_CELL_HEIGHT, y, y + HALF_CELL_HEIGHT, y};
 
@@ -92,5 +188,21 @@ public class GamePanel extends JPanel {
         canvas.fillPolygon(xPoints, yPoints, xPoints.length);
         canvas.setColor(getBackground());
         canvas.drawPolygon(xPoints, yPoints, xPoints.length);
+    }
+
+    private void drawPlayer(Graphics2D canvas, int originX, int originY) {
+        if (playerMovement == null) {
+            return;
+        }
+
+        PlayerPosition playerPosition = playerMovement.getPosition();
+        double row = playerPosition.getRow();
+        double column = playerPosition.getColumn();
+        int x = toScreenX(row, column, originX);
+        int y = toScreenY(row, column, originY);
+        int radius = PLAYER_DIAMETER / 2;
+
+        canvas.setColor(PLAYER_COLOR);
+        canvas.fillOval(x - radius, y - radius, PLAYER_DIAMETER, PLAYER_DIAMETER);
     }
 }
