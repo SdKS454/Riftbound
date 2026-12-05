@@ -1,0 +1,99 @@
+package ru.itis.game;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.HashMap;
+import java.util.Map;
+
+public class UnitBalance {
+
+    private static final String BALANCE_RESOURCE = "/unit-balance.json";
+
+    private final Map<UnitType, Double> maxHpByType;
+    private final double kaelCircularStrikeDamage;
+    private final double kaelCircularStrikeRadius;
+
+    public UnitBalance() {
+
+        JsonNode root = loadBalance();
+        maxHpByType = loadMaxHp(root);
+
+        JsonNode circularStrike = root.path(UnitType.KAEL.name()).path("circularStrike");
+        kaelCircularStrikeDamage = readNonNegative(circularStrike.path("damage"), "KAEL.circularStrike.damage");
+        kaelCircularStrikeRadius = readNonNegative(circularStrike.path("radius"), "KAEL.circularStrike.radius");
+    }
+
+    public double getMaxHp(UnitType type) {
+
+        if (type == null) {
+            throw new IllegalArgumentException("The unit type is required");
+        }
+
+        return maxHpByType.get(type);
+    }
+
+    public double getKaelCircularStrikeDamage() {
+        return kaelCircularStrikeDamage;
+    }
+
+    public double getKaelCircularStrikeRadius() {
+        return kaelCircularStrikeRadius;
+    }
+
+    private JsonNode loadBalance() {
+
+        // Открываем байтовый поток, чтобы потом прочитать и достать всю нужную нам инфу из BALANCE_RESOURCE
+        try (InputStream input = UnitBalance.class.getResourceAsStream(BALANCE_RESOURCE)) {
+
+            if (input == null) {
+                throw new IllegalStateException("Missing resource " + BALANCE_RESOURCE);
+            }
+
+            // Создаем ObjectMapper, в памяти через поток с помощью ObjectMapper строим дерево нашего файла, возвращаем корень дерева, через который можно добраться до любого дочернего узла
+            JsonNode root = new ObjectMapper().readTree(input);
+
+            if (root == null || !root.isObject()) {
+                throw new IllegalStateException("Expected a JSON object in " + BALANCE_RESOURCE);
+            }
+
+            return root;
+
+        } catch (IOException e) {
+            throw new IllegalStateException("Could not read " + BALANCE_RESOURCE, e);
+        }
+    }
+
+    private Map<UnitType, Double> loadMaxHp(JsonNode root) {
+        Map<UnitType, Double> values = new HashMap<>();
+        for (UnitType type : UnitType.values()) {
+            values.put(type, readMaxHp(root, type));
+        }
+        return values;
+    }
+
+    private double readMaxHp(JsonNode root, UnitType type) {
+
+        // Через корень идем сначала к узлу имени персонажа, а потом к его узлу с hp и достаем значение из этого узла
+        // JsonNode - узел дерева, через него можно получить дочерние узлы, извлечь значение самого узла и тд, а из узлов можно получать значение дочерних узлов, у которых уже нет дочерних узлов(листики)
+        JsonNode hpNode = root.path(type.name()).path("maxHp");
+
+        double maxHp = hpNode.doubleValue();
+
+        if (!hpNode.isNumber() || !Double.isFinite(maxHp) || maxHp <= 0) {
+            throw new IllegalStateException("Expected positive and finite maxHp for " + type.name());
+        }
+
+        return maxHp;
+    }
+
+    private double readNonNegative(JsonNode node, String field) {
+        double value = node.doubleValue();
+        if (!node.isNumber() || !Double.isFinite(value) || value < 0) {
+            throw new IllegalStateException("Expected a finite non-negative number for " + field);
+        }
+        return value;
+    }
+}

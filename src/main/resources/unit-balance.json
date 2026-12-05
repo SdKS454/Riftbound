@@ -1,0 +1,9 @@
+{
+  "KAEL": {
+    "maxHp": 700,
+    "circularStrike": { "damage": 50, "radius": 1.5 }
+  },
+  "LYRA": { "maxHp": 450 },
+  "EIRA": { "maxHp": 420 },
+  "MORGAT": { "maxHp": 2700 }
+}

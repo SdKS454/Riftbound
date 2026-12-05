@@ -26,9 +26,17 @@ public class Unit {
     }
 
     public boolean tryAttack(Unit target) {
+        return tryAttack(target, basicAttack);
+    }
+
+    public boolean tryAttack(Unit target, BasicAttack attack) {
 
         if (target == null) {
             throw new IllegalArgumentException("The target is required");
+        }
+
+        if (attack == null) {
+            throw new IllegalArgumentException("The attack is required");
         }
 
         if (target == this) {
@@ -37,11 +45,11 @@ public class Unit {
 
         PlayerPosition position = getPosition();
         PlayerPosition targetPosition = target.getPosition();
-        
+
         double rowDifference = targetPosition.getRow() - position.getRow();
         double columnDifference = targetPosition.getColumn() - position.getColumn();
         double distance = Math.sqrt(rowDifference * rowDifference + columnDifference * columnDifference);
 
-        return basicAttack.tryAttack(health, target.health, distance);
+        return attack.tryAttack(health, target.health, distance);
     }
 }

@@ -1,22 +1,29 @@
 package ru.itis.ui;
 
+import javax.swing.AbstractAction;
 import javax.swing.JPanel;
+import javax.swing.KeyStroke;
 import javax.swing.Timer;
 import java.awt.Color;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.List;
 
 import ru.itis.game.BasicAttack;
+import ru.itis.game.CircularStrike;
 import ru.itis.game.GameMap;
 import ru.itis.game.Health;
 import ru.itis.game.PathFinder;
 import ru.itis.game.PlayerMovement;
 import ru.itis.game.PlayerPosition;
 import ru.itis.game.Unit;
+import ru.itis.game.UnitBalance;
+import ru.itis.game.UnitType;
 
 
 public class GamePanel extends JPanel {
@@ -25,13 +32,14 @@ public class GamePanel extends JPanel {
     private static final int HALF_CELL_HEIGHT = 16;
     private static final int PLAYER_DIAMETER = 18;
     private static final int OPPONENT_DIAMETER = 24;
+    private static final int HP_LABEL_SPACING = 18;
     private static final int MOVEMENT_DELAY_MS = 16;
     private static final double MOVEMENT_STEP = 0.05;
     private static final int OPPONENT_ROW = 0;
     private static final int OPPONENT_COLUMN = 2;
-    private static final double DEMO_HP = 100;
     private static final double DEMO_ATTACK_DAMAGE = 25;
     private static final double DEMO_ATTACK_RANGE = 1;
+    private static final String CIRCULAR_STRIKE_ACTION = "circularStrike";
     private static final Color WALKABLE_COLOR = new Color(81, 122, 102);
     private static final Color WALL_COLOR = new Color(155, 112, 88);
     private static final Color SELECTED_COLOR = new Color(226, 195, 101);
@@ -48,6 +56,10 @@ public class GamePanel extends JPanel {
     private int selectedColumn = -1;
 
     public GamePanel(GameMap map) {
+        this(map, UnitType.KAEL);
+    }
+
+    public GamePanel(GameMap map, UnitType playerType) {
 
         if (map == null) {
             throw new IllegalArgumentException("The map is required");
@@ -56,9 +68,16 @@ public class GamePanel extends JPanel {
         this.map = map;
         this.pathFinder = new PathFinder(map);
         this.playerMovement = map.isWalkable(0, 0) ? new PlayerMovement(new PlayerPosition(0, 0)) : null;
+
+        UnitBalance balance = new UnitBalance();
+
+        double playerMaxHp = balance.getMaxHp(playerType);
+        double opponentMaxHp = balance.getMaxHp(UnitType.MORGAT);
+
         BasicAttack demoAttack = new BasicAttack(DEMO_ATTACK_DAMAGE, DEMO_ATTACK_RANGE);
-        this.player = playerMovement == null ? null : new Unit(playerMovement, new Health(DEMO_HP), demoAttack);
-        this.opponent = createOpponent(demoAttack);
+
+        this.player = playerMovement == null ? null : new Unit(playerMovement, new Health(playerMaxHp), demoAttack);
+        this.opponent = createOpponent(demoAttack, opponentMaxHp);
 
         // Таймер, который каждые 16 мс будет вызывать движение игрока, то есть movePlayer()
         this.movementTimer = new Timer(MOVEMENT_DELAY_MS, event -> movePlayer());
@@ -74,15 +93,25 @@ public class GamePanel extends JPanel {
                 }
             }
         });
+
+        if (playerType == UnitType.KAEL) {
+            CircularStrike circularStrike = new CircularStrike(
+                    balance.getKaelCircularStrikeDamage(),
+                    balance.getKaelCircularStrikeRadius()
+            );
+            bindCircularStrike(circularStrike);
+        }
     }
 
-    private Unit createOpponent(BasicAttack attack) {
+    private Unit createOpponent(BasicAttack attack, double maxHp) {
+
         if (!map.isWalkable(OPPONENT_ROW, OPPONENT_COLUMN)) {
             return null;
         }
 
         PlayerPosition position = new PlayerPosition(OPPONENT_ROW, OPPONENT_COLUMN);
-        return new Unit(new PlayerMovement(position), new Health(DEMO_HP), attack);
+
+        return new Unit(new PlayerMovement(position), new Health(maxHp), attack);
     }
 
     @Override
@@ -95,6 +124,7 @@ public class GamePanel extends JPanel {
         int originY = getOriginY();
 
         Graphics2D canvas = (Graphics2D) graphics.create();
+
         try {
             for (int row = 0; row < map.getRowCount(); row++) {
                 for (int column = 0; column < map.getColumnCount(); column++) {
@@ -107,8 +137,10 @@ public class GamePanel extends JPanel {
                     drawCell(canvas, x, y, color);
                 }
             }
+
             drawUnit(canvas, opponent, originX, originY, OPPONENT_COLOR);
             drawUnit(canvas, player, originX, originY, PLAYER_COLOR);
+
         } finally {
             canvas.dispose();
         }
@@ -184,7 +216,36 @@ public class GamePanel extends JPanel {
         }
     }
 
+    private void bindCircularStrike(CircularStrike circularStrike) {
+
+        getInputMap(WHEN_IN_FOCUSED_WINDOW).put(
+                KeyStroke.getKeyStroke(KeyEvent.VK_W, 0, true),
+                CIRCULAR_STRIKE_ACTION
+        );
+
+        getActionMap().put(CIRCULAR_STRIKE_ACTION, new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                useCircularStrike(circularStrike);
+            }
+        });
+    }
+
+    private void useCircularStrike(CircularStrike circularStrike) {
+
+        if (player == null || opponent == null) {
+            return;
+        }
+
+        List<Unit> targets = new ArrayList<>();
+        targets.add(opponent);
+        if (circularStrike.use(player, targets) > 0) {
+            repaint();
+        }
+    }
+
     private void selectMovementTarget(int row, int column) {
+
         if (!map.isWalkable(row, column) || (row == selectedRow && column == selectedColumn)) {
             return;
         }
@@ -262,8 +323,10 @@ public class GamePanel extends JPanel {
         }
 
         PlayerPosition position = unit.getPosition();
+
         double row = position.getRow();
         double column = position.getColumn();
+
         int x = toScreenX(row, column, originX);
         int y = toScreenY(row, column, originY);
         int diameter = unit == opponent ? OPPONENT_DIAMETER : PLAYER_DIAMETER;
@@ -272,9 +335,29 @@ public class GamePanel extends JPanel {
         canvas.setColor(color);
         canvas.fillOval(x - radius, y - radius, diameter, diameter);
 
-        if (unit == opponent) {
-            canvas.setColor(Color.WHITE);
-            canvas.drawString("HP " + unit.getCurrentHp(), x + diameter, y);
+        int hpLabelY = unit == player ? getPlayerHpLabelY(y, originY) : y;
+        canvas.setColor(Color.WHITE);
+        canvas.drawString("HP " + unit.getCurrentHp(), x + diameter, hpLabelY);
+    }
+
+
+    // Рисуем hp бар героя выше hp bar'a противника, чтобы оба бары были видны
+    private int getPlayerHpLabelY(int playerY, int originY) {
+
+        int labelY = Math.max(HP_LABEL_SPACING, playerY - HP_LABEL_SPACING);
+
+        if (opponent == null) {
+            return labelY;
         }
+
+        PlayerPosition opponentPosition = opponent.getPosition();
+        int opponentY = toScreenY(opponentPosition.getRow(), opponentPosition.getColumn(), originY);
+
+        if (Math.abs(labelY - opponentY) >= HP_LABEL_SPACING) {
+            return labelY;
+        }
+
+        int aboveOpponentY = opponentY - HP_LABEL_SPACING;
+        return aboveOpponentY >= HP_LABEL_SPACING ? aboveOpponentY : opponentY + HP_LABEL_SPACING;
     }
 }
