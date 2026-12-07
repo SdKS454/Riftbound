@@ -25,6 +25,16 @@ public class Unit {
         return health.getCurrentHp();
     }
 
+    public boolean applySlow(double speedMultiplier, long durationMillis) {
+
+        if (!health.isAlive()) {
+            return false;
+        }
+
+        movement.applySlow(speedMultiplier, durationMillis);
+        return true;
+    }
+
     public boolean tryAttack(Unit target) {
         return tryAttack(target, basicAttack);
     }

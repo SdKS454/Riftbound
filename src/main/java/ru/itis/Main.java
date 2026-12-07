@@ -13,25 +13,25 @@ public class Main {
     public static void main(String[] args) {
 
         SwingUtilities.invokeLater(() -> {
-            JFrame frame = new JFrame("Riftbound — выбор героя");
+            JFrame frame = new JFrame("Riftbound — выбор персонажа");
             frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
             frame.setSize(800, 600);
             frame.setLocationRelativeTo(null);
-            frame.setContentPane(createHeroMenu(frame));
+            frame.setContentPane(createCharacterMenu(frame));
             frame.setVisible(true);
         });
 
     }
 
-    private static JPanel createHeroMenu(JFrame frame) {
+    private static JPanel createCharacterMenu(JFrame frame) {
 
         JPanel menu = new JPanel();
-        UnitType[] heroes = {UnitType.KAEL, UnitType.LYRA, UnitType.EIRA};
+        UnitType[] characters = {UnitType.KAEL, UnitType.LYRA, UnitType.EIRA, UnitType.MORGAT};
 
-        for (UnitType hero : heroes) {
-            JButton button = new JButton(hero.getDisplayName());
+        for (UnitType character : characters) {
+            JButton button = new JButton(character.getDisplayName());
             button.addActionListener(event -> {
-                frame.setContentPane(new GamePanel(createDemoMap(), hero));
+                frame.setContentPane(new GamePanel(createDemoMap(), character));
                 frame.setTitle("Riftbound");
                 frame.revalidate();
                 frame.repaint();

@@ -15,6 +15,14 @@ public class UnitBalance {
     private final Map<UnitType, Double> maxHpByType;
     private final double kaelCircularStrikeDamage;
     private final double kaelCircularStrikeRadius;
+    private final int lyraShadowStepMaxDistance;
+    private final double eiraIceSealRange;
+    private final double eiraIceSealSpeedMultiplier;
+    private final int eiraIceSealDurationMillis;
+    private final double morgatCrushingBlowDamage;
+    private final double morgatCrushingBlowRadius;
+    private final double morgatCrushingBlowSpeedMultiplier;
+    private final int morgatCrushingBlowDurationMillis;
 
     public UnitBalance() {
 
@@ -24,6 +32,26 @@ public class UnitBalance {
         JsonNode circularStrike = root.path(UnitType.KAEL.name()).path("circularStrike");
         kaelCircularStrikeDamage = readNonNegative(circularStrike.path("damage"), "KAEL.circularStrike.damage");
         kaelCircularStrikeRadius = readNonNegative(circularStrike.path("radius"), "KAEL.circularStrike.radius");
+
+        JsonNode shadowStep = root.path(UnitType.LYRA.name()).path("shadowStep");
+        lyraShadowStepMaxDistance = readPositiveInt(shadowStep.path("maxDistance"), "LYRA.shadowStep.maxDistance");
+
+        JsonNode iceSeal = root.path(UnitType.EIRA.name()).path("iceSeal");
+        eiraIceSealRange = readNonNegative(iceSeal.path("range"), "EIRA.iceSeal.range");
+        eiraIceSealSpeedMultiplier = readSlowMultiplier(
+                iceSeal.path("speedMultiplier"), "EIRA.iceSeal.speedMultiplier"
+        );
+        eiraIceSealDurationMillis = readPositiveInt(iceSeal.path("durationMillis"), "EIRA.iceSeal.durationMillis");
+
+        JsonNode crushingBlow = root.path(UnitType.MORGAT.name()).path("crushingBlow");
+        morgatCrushingBlowDamage = readNonNegative(crushingBlow.path("damage"), "MORGAT.crushingBlow.damage");
+        morgatCrushingBlowRadius = readNonNegative(crushingBlow.path("radius"), "MORGAT.crushingBlow.radius");
+        morgatCrushingBlowSpeedMultiplier = readSlowMultiplier(
+                crushingBlow.path("speedMultiplier"), "MORGAT.crushingBlow.speedMultiplier"
+        );
+        morgatCrushingBlowDurationMillis = readPositiveInt(
+                crushingBlow.path("durationMillis"), "MORGAT.crushingBlow.durationMillis"
+        );
     }
 
     public double getMaxHp(UnitType type) {
@@ -41,6 +69,38 @@ public class UnitBalance {
 
     public double getKaelCircularStrikeRadius() {
         return kaelCircularStrikeRadius;
+    }
+
+    public int getLyraShadowStepMaxDistance() {
+        return lyraShadowStepMaxDistance;
+    }
+
+    public double getEiraIceSealRange() {
+        return eiraIceSealRange;
+    }
+
+    public double getEiraIceSealSpeedMultiplier() {
+        return eiraIceSealSpeedMultiplier;
+    }
+
+    public int getEiraIceSealDurationMillis() {
+        return eiraIceSealDurationMillis;
+    }
+
+    public double getMorgatCrushingBlowDamage() {
+        return morgatCrushingBlowDamage;
+    }
+
+    public double getMorgatCrushingBlowRadius() {
+        return morgatCrushingBlowRadius;
+    }
+
+    public double getMorgatCrushingBlowSpeedMultiplier() {
+        return morgatCrushingBlowSpeedMultiplier;
+    }
+
+    public int getMorgatCrushingBlowDurationMillis() {
+        return morgatCrushingBlowDurationMillis;
     }
 
     private JsonNode loadBalance() {
@@ -67,9 +127,12 @@ public class UnitBalance {
     }
 
     private Map<UnitType, Double> loadMaxHp(JsonNode root) {
+
         Map<UnitType, Double> values = new HashMap<>();
+
         for (UnitType type : UnitType.values()) {
             values.put(type, readMaxHp(root, type));
+
         }
         return values;
     }
@@ -90,10 +153,35 @@ public class UnitBalance {
     }
 
     private double readNonNegative(JsonNode node, String field) {
+
         double value = node.doubleValue();
+
         if (!node.isNumber() || !Double.isFinite(value) || value < 0) {
             throw new IllegalStateException("Expected a finite non-negative number for " + field);
         }
+
+        return value;
+    }
+
+    private double readSlowMultiplier(JsonNode node, String field) {
+
+        double value = readNonNegative(node, field);
+
+        if (value == 0 || value >= 1) {
+            throw new IllegalStateException("Expected a multiplier greater than 0 and less than 1 for " + field);
+        }
+
+        return value;
+    }
+
+    private int readPositiveInt(JsonNode node, String field) {
+
+        int value = node.intValue();
+
+        if (!node.isIntegralNumber() || !node.canConvertToInt() || value <= 0) {
+            throw new IllegalStateException("Expected a positive int for " + field);
+        }
+
         return value;
     }
 }

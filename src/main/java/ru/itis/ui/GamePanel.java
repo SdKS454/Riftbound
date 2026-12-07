@@ -7,6 +7,7 @@ import javax.swing.Timer;
 import java.awt.Color;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Point;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
@@ -15,7 +16,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import ru.itis.game.BasicAttack;
-import ru.itis.game.CircularStrike;
 import ru.itis.game.GameMap;
 import ru.itis.game.Health;
 import ru.itis.game.PathFinder;
@@ -24,6 +24,10 @@ import ru.itis.game.PlayerPosition;
 import ru.itis.game.Unit;
 import ru.itis.game.UnitBalance;
 import ru.itis.game.UnitType;
+import ru.itis.game.ability.CircularStrike;
+import ru.itis.game.ability.CrushingBlow;
+import ru.itis.game.ability.IceSeal;
+import ru.itis.game.ability.ShadowStep;
 
 
 public class GamePanel extends JPanel {
@@ -40,6 +44,9 @@ public class GamePanel extends JPanel {
     private static final double DEMO_ATTACK_DAMAGE = 25;
     private static final double DEMO_ATTACK_RANGE = 1;
     private static final String CIRCULAR_STRIKE_ACTION = "circularStrike";
+    private static final String SHADOW_STEP_ACTION = "shadowStep";
+    private static final String ICE_SEAL_ACTION = "iceSeal";
+    private static final String CRUSHING_BLOW_ACTION = "crushingBlow";
     private static final Color WALKABLE_COLOR = new Color(81, 122, 102);
     private static final Color WALL_COLOR = new Color(155, 112, 88);
     private static final Color SELECTED_COLOR = new Color(226, 195, 101);
@@ -49,6 +56,7 @@ public class GamePanel extends JPanel {
     private final GameMap map;
     private final PathFinder pathFinder;
     private final PlayerMovement playerMovement;
+    private final PlayerMovement opponentMovement;
     private final Unit player;
     private final Unit opponent;
     private final Timer movementTimer;
@@ -67,17 +75,19 @@ public class GamePanel extends JPanel {
 
         this.map = map;
         this.pathFinder = new PathFinder(map);
-        this.playerMovement = map.isWalkable(0, 0) ? new PlayerMovement(new PlayerPosition(0, 0)) : null;
+        this.playerMovement = createMovementAt(0, 0);
+        this.opponentMovement = createMovementAt(OPPONENT_ROW, OPPONENT_COLUMN);
 
         UnitBalance balance = new UnitBalance();
 
         double playerMaxHp = balance.getMaxHp(playerType);
-        double opponentMaxHp = balance.getMaxHp(UnitType.MORGAT);
+        UnitType opponentType = playerType == UnitType.MORGAT ? UnitType.KAEL : UnitType.MORGAT;
+        double opponentMaxHp = balance.getMaxHp(opponentType);
 
         BasicAttack demoAttack = new BasicAttack(DEMO_ATTACK_DAMAGE, DEMO_ATTACK_RANGE);
 
         this.player = playerMovement == null ? null : new Unit(playerMovement, new Health(playerMaxHp), demoAttack);
-        this.opponent = createOpponent(demoAttack, opponentMaxHp);
+        this.opponent = opponentMovement == null ? null : new Unit(opponentMovement, new Health(opponentMaxHp), demoAttack);
 
         // Таймер, который каждые 16 мс будет вызывать движение игрока, то есть movePlayer()
         this.movementTimer = new Timer(MOVEMENT_DELAY_MS, event -> movePlayer());
@@ -100,18 +110,23 @@ public class GamePanel extends JPanel {
                     balance.getKaelCircularStrikeRadius()
             );
             bindCircularStrike(circularStrike);
+        } else if (playerType == UnitType.LYRA) {
+            ShadowStep shadowStep = new ShadowStep(map, balance.getLyraShadowStepMaxDistance());
+            bindAbilityKey(KeyEvent.VK_W, SHADOW_STEP_ACTION, () -> useShadowStep(shadowStep));
+        } else if (playerType == UnitType.EIRA) {
+            bindIceSeal(balance);
+        } else if (playerType == UnitType.MORGAT) {
+            bindCrushingBlow(balance);
         }
     }
 
-    private Unit createOpponent(BasicAttack attack, double maxHp) {
+    private PlayerMovement createMovementAt(int row, int column) {
 
-        if (!map.isWalkable(OPPONENT_ROW, OPPONENT_COLUMN)) {
+        if (!map.isWalkable(row, column)) {
             return null;
         }
 
-        PlayerPosition position = new PlayerPosition(OPPONENT_ROW, OPPONENT_COLUMN);
-
-        return new Unit(new PlayerMovement(position), new Health(maxHp), attack);
+        return new PlayerMovement(new PlayerPosition(row, column));
     }
 
     @Override
@@ -187,7 +202,7 @@ public class GamePanel extends JPanel {
         return (int) Math.round(originY + (column + row) * HALF_CELL_HEIGHT);
     }
 
-    private void handleCellClick(int x, int y, int button) {
+    private PlayerPosition getCellAt(int x, int y) {
 
         // Тут смотрим насколько по x и y мы ушли от центра первой клетки при клике на какую-то, переводим пиксели в индексы нашей карты( карта - двумерный массив)
         // Делим с double, чтобы сохранить дробную часть, если мы кликнули не в центр клетки
@@ -201,6 +216,14 @@ public class GamePanel extends JPanel {
 
         int row = (int) Math.round((verticalOffset - horizontalOffset) / 2);
         int column = (int) Math.round((verticalOffset + horizontalOffset) / 2);
+
+        return new PlayerPosition(row, column);
+    }
+
+    private void handleCellClick(int x, int y, int button) {
+        PlayerPosition cell = getCellAt(x, y);
+        int row = (int) cell.getRow();
+        int column = (int) cell.getColumn();
 
         if (button == MouseEvent.BUTTON3) {
             attackOpponentAt(row, column);
@@ -217,16 +240,49 @@ public class GamePanel extends JPanel {
     }
 
     private void bindCircularStrike(CircularStrike circularStrike) {
+        bindAbilityKey(KeyEvent.VK_W, CIRCULAR_STRIKE_ACTION, () -> useCircularStrike(circularStrike));
+    }
+
+    private void bindIceSeal(UnitBalance balance) {
+        int durationMillis = balance.getEiraIceSealDurationMillis();
+        IceSeal iceSeal = new IceSeal(
+                balance.getEiraIceSealRange(),
+                balance.getEiraIceSealSpeedMultiplier(),
+                durationMillis
+        );
+        Timer slowIndicatorTimer = createSlowIndicatorTimer(durationMillis);
+        bindAbilityKey(KeyEvent.VK_W, ICE_SEAL_ACTION, () -> useIceSeal(iceSeal, slowIndicatorTimer));
+    }
+
+    private void bindCrushingBlow(UnitBalance balance) {
+        int durationMillis = balance.getMorgatCrushingBlowDurationMillis();
+        CrushingBlow crushingBlow = new CrushingBlow(
+                balance.getMorgatCrushingBlowDamage(),
+                balance.getMorgatCrushingBlowRadius(),
+                balance.getMorgatCrushingBlowSpeedMultiplier(),
+                durationMillis
+        );
+        Timer slowIndicatorTimer = createSlowIndicatorTimer(durationMillis);
+        bindAbilityKey(KeyEvent.VK_Q, CRUSHING_BLOW_ACTION, () -> useCrushingBlow(crushingBlow, slowIndicatorTimer));
+    }
+
+    private Timer createSlowIndicatorTimer(int durationMillis) {
+        Timer timer = new Timer(durationMillis, event -> repaint());
+        timer.setRepeats(false);
+        return timer;
+    }
+
+    private void bindAbilityKey(int keyCode, String actionName, Runnable action) {
 
         getInputMap(WHEN_IN_FOCUSED_WINDOW).put(
-                KeyStroke.getKeyStroke(KeyEvent.VK_W, 0, true),
-                CIRCULAR_STRIKE_ACTION
+                KeyStroke.getKeyStroke(keyCode, 0, true),
+                actionName
         );
 
-        getActionMap().put(CIRCULAR_STRIKE_ACTION, new AbstractAction() {
+        getActionMap().put(actionName, new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent event) {
-                useCircularStrike(circularStrike);
+                action.run();
             }
         });
     }
@@ -242,6 +298,81 @@ public class GamePanel extends JPanel {
         if (circularStrike.use(player, targets) > 0) {
             repaint();
         }
+    }
+
+    private void useIceSeal(IceSeal iceSeal, Timer slowIndicatorTimer) {
+
+        if (player == null || opponent == null) {
+            return;
+        }
+
+        Point cursor = getMousePosition();
+
+        if (cursor == null) {
+            return;
+        }
+
+        PlayerPosition cell = getCellAt(cursor.x, cursor.y);
+
+        PlayerPosition opponentPosition = opponent.getPosition();
+        if (cell.getRow() == Math.round(opponentPosition.getRow())
+                && cell.getColumn() == Math.round(opponentPosition.getColumn())
+                && iceSeal.use(player, opponent)) {
+            slowIndicatorTimer.restart();
+            repaint();
+        }
+    }
+
+    private void useCrushingBlow(CrushingBlow crushingBlow, Timer slowIndicatorTimer) {
+        if (player == null || opponent == null) {
+            return;
+        }
+
+        List<Unit> targets = new ArrayList<>();
+        targets.add(opponent);
+        if (crushingBlow.use(player, targets) > 0) {
+            slowIndicatorTimer.restart();
+            repaint();
+        }
+    }
+
+    private void useShadowStep(ShadowStep shadowStep) {
+
+        if (playerMovement == null || movementTimer.isRunning()) {
+            return;
+        }
+
+        Point cursor = getMousePosition();
+
+        if (cursor == null) {
+            return;
+        }
+
+        PlayerPosition start = playerMovement.getPosition();
+        PlayerPosition target = getCellAt(cursor.x, cursor.y);
+
+        int startRow = (int) start.getRow();
+        int startColumn = (int) start.getColumn();
+        int targetRow = (int) target.getRow();
+        int targetColumn = (int) target.getColumn();
+
+        if (shadowStep.canDash(startRow, startColumn, targetRow, targetColumn)) {
+            int distance = Math.abs(targetRow - startRow) + Math.abs(targetColumn - startColumn);
+            dashTo(target, distance);
+        }
+    }
+
+    private void dashTo(PlayerPosition target, int distance) {
+
+        List<PlayerPosition> path = new ArrayList<>();
+        path.add(target);
+
+        playerMovement.setPath(path);
+        playerMovement.move(distance);
+        selectedRow = (int) target.getRow();
+        selectedColumn = (int) target.getColumn();
+
+        repaint();
     }
 
     private void selectMovementTarget(int row, int column) {
@@ -292,7 +423,7 @@ public class GamePanel extends JPanel {
 
     private void movePlayer() {
 
-        playerMovement.move(MOVEMENT_STEP);
+        playerMovement.move(MOVEMENT_STEP * playerMovement.getSpeedMultiplier());
 
         PlayerPosition position = playerMovement.getPosition();
 
@@ -336,8 +467,18 @@ public class GamePanel extends JPanel {
         canvas.fillOval(x - radius, y - radius, diameter, diameter);
 
         int hpLabelY = unit == player ? getPlayerHpLabelY(y, originY) : y;
+
+        PlayerMovement unitMovement = unit == player ? playerMovement : opponentMovement;
+        double speedMultiplier = unitMovement.getSpeedMultiplier();
+
+        String label = "HP " + unit.getCurrentHp();
+
+        if (speedMultiplier < 1.0) {
+            label += " | Скорость " + Math.round(speedMultiplier * 100) + "%";
+
+        }
         canvas.setColor(Color.WHITE);
-        canvas.drawString("HP " + unit.getCurrentHp(), x + diameter, hpLabelY);
+        canvas.drawString(label, x + diameter, hpLabelY);
     }
 
 

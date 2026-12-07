@@ -1,7 +1,10 @@
-package ru.itis.game;
+package ru.itis.game.ability;
 
 import java.util.ArrayList;
 import java.util.List;
+
+import ru.itis.game.BasicAttack;
+import ru.itis.game.Unit;
 
 public class CircularStrike {
 
@@ -12,16 +15,20 @@ public class CircularStrike {
     }
 
     public int use(Unit attacker, List<Unit> targets) {
+        return hitTargets(attacker, targets).size();
+    }
+
+    public List<Unit> hitTargets(Unit attacker, List<Unit> targets) {
 
         if (attacker == null || targets == null) {
             throw new IllegalArgumentException("The attacker and targets are required");
         }
 
         List<Unit> uniqueTargets = collectUniqueTargets(targets);
-        int hits = 0;
+        List<Unit> hits = new ArrayList<>();
         for (Unit target : uniqueTargets) {
             if (attacker.tryAttack(target, attack)) {
-                hits++;
+                hits.add(target);
             }
         }
         return hits;
