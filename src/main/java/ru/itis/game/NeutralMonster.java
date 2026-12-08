@@ -5,6 +5,8 @@ import java.util.Optional;
 
 public class NeutralMonster {
 
+    private static final long NANOS_PER_MILLISECOND = 1_000_000L;
+
     private final Unit unit;
     private final PathFinder pathFinder;
     private final double detectionRange;
@@ -15,6 +17,8 @@ public class NeutralMonster {
     private boolean chasingDestination;
     private boolean returningToCamp;
     private PlayerPosition chaseBoundary;
+    private boolean hasAttacked;
+    private long lastAttackNanos;
 
     public NeutralMonster(Unit unit, PathFinder pathFinder, double detectionRange) {
         this(unit, pathFinder, detectionRange, Double.MAX_VALUE);
@@ -71,6 +75,19 @@ public class NeutralMonster {
     }
 
     public void updateMovement(List<Unit> candidates, double stepDistance) {
+        update(candidates, stepDistance, 0);
+    }
+
+    public boolean updateMovementAndAttack(List<Unit> candidates, double stepDistance, int attackCooldownMillis) {
+
+        if (attackCooldownMillis <= 0) {
+            throw new IllegalArgumentException("The attack cooldown must be positive");
+        }
+
+        return update(candidates, stepDistance, attackCooldownMillis * NANOS_PER_MILLISECOND);
+    }
+
+    private boolean update(List<Unit> candidates, double stepDistance, long attackCooldownNanos) {
 
         if (!Double.isFinite(stepDistance) || stepDistance < 0) {
             throw new IllegalArgumentException("The distance must be finite and non-negative");
@@ -85,23 +102,44 @@ public class NeutralMonster {
             destinationColumn = -1;
             returningToCamp = false;
             chaseBoundary = null;
-            return;
+            hasAttacked = false;
+            return false;
         }
 
-        updateDestination(candidates);
+        Unit target = selectTarget(candidates).orElse(null);
+        if (attackCooldownNanos > 0 && target != null && unit.canAttack(target)) {
+            return tryAttackWhenReady(target, attackCooldownNanos);
+        }
+
+        PlayerPosition destination = target == null ? campPosition : target.getPosition();
+        updateMovementPath(destination, target != null);
         unit.advanceMovement(stepDistance);
+        return false;
     }
 
-    private void updateDestination(List<Unit> candidates) {
+    private Optional<Unit> selectTarget(List<Unit> candidates) {
         PlayerPosition position = unit.getPosition();
         boolean atCamp = isAt(position, campPosition);
         returningToCamp = !atCamp && (returningToCamp || hasReachedChaseLimit(position));
 
         Optional<Unit> target = findTarget(candidates);
-        boolean chasing = target.isPresent();
-        returningToCamp = !atCamp && !chasing;
-        PlayerPosition destination = chasing ? target.get().getPosition() : campPosition;
-        updateMovementPath(destination, chasing);
+        returningToCamp = !atCamp && target.isEmpty();
+        return target;
+    }
+
+    private boolean tryAttackWhenReady(Unit target, long attackCooldownNanos) {
+
+        if (hasAttacked && System.nanoTime() - lastAttackNanos < attackCooldownNanos) {
+            return false;
+        }
+
+        if (!unit.tryAttack(target)) {
+            return false;
+        }
+
+        lastAttackNanos = System.nanoTime();
+        hasAttacked = true;
+        return true;
     }
 
     private boolean hasReachedChaseLimit(PlayerPosition position) {

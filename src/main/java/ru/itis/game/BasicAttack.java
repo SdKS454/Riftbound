@@ -21,6 +21,16 @@ public class BasicAttack {
 
     public boolean tryAttack(Health attacker, Health target, double distanceToTarget) {
 
+        if (!canAttack(attacker, target, distanceToTarget)) {
+            return false;
+        }
+
+        target.decreaseBy(damage);
+        return true;
+    }
+
+    boolean canAttack(Health attacker, Health target, double distanceToTarget) {
+
         if (attacker == null || target == null) {
             throw new IllegalArgumentException("The attacker and target are required");
         }
@@ -29,11 +39,6 @@ public class BasicAttack {
             throw new IllegalArgumentException("The distance must be finite and non-negative");
         }
 
-        if (!attacker.isAlive() || !target.isAlive() || distanceToTarget > range) {
-            return false;
-        }
-
-        target.decreaseBy(damage);
-        return true;
+        return attacker.isAlive() && target.isAlive() && distanceToTarget <= range;
     }
 }

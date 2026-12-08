@@ -66,6 +66,15 @@ public class Unit {
         return true;
     }
 
+    boolean canAttack(Unit target) {
+
+        if (target == null) {
+            throw new IllegalArgumentException("The target is required");
+        }
+
+        return target != this && basicAttack.canAttack(health, target.health, distanceTo(target));
+    }
+
     public boolean tryAttack(Unit target) {
         return tryAttack(target, basicAttack);
     }

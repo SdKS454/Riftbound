@@ -15,12 +15,18 @@
     "maxHp": 2700,
     "crushingBlow": { "damage": 100, "radius": 2, "speedMultiplier": 0.7, "durationMillis": 2000 }
   },
+  "HERO_PROGRESSION": {
+    "experiencePerLevel": 100
+  },
   "NORMAL_MONSTER": {
     "maxHp": 100,
     "detectionRange": 3,
     "maxDistanceFromCamp": 4,
     "movementSpeedMultiplier": 0.75,
     "attackDamage": 10,
-    "attackRange": 1
+    "attackRange": 1,
+    "attackCooldownMillis": 1000,
+    "experienceReward": 100,
+    "goldReward": 50
   }
 }

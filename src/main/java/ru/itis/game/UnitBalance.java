@@ -23,12 +23,16 @@ public class UnitBalance {
     private final double morgatCrushingBlowRadius;
     private final double morgatCrushingBlowSpeedMultiplier;
     private final int morgatCrushingBlowDurationMillis;
+    private final int heroExperiencePerLevel;
     private final double normalMonsterMaxHp;
     private final double normalMonsterDetectionRange;
     private final double normalMonsterMaxDistanceFromCamp;
     private final double normalMonsterMovementSpeedMultiplier;
     private final double normalMonsterAttackDamage;
     private final double normalMonsterAttackRange;
+    private final int normalMonsterAttackCooldownMillis;
+    private final int normalMonsterExperienceReward;
+    private final int normalMonsterGoldReward;
 
     public UnitBalance() {
 
@@ -59,6 +63,11 @@ public class UnitBalance {
                 crushingBlow.path("durationMillis"), "MORGAT.crushingBlow.durationMillis"
         );
 
+        JsonNode heroProgression = root.path("HERO_PROGRESSION");
+        heroExperiencePerLevel = readPositiveInt(
+                heroProgression.path("experiencePerLevel"), "HERO_PROGRESSION.experiencePerLevel"
+        );
+
         JsonNode normalMonster = root.path("NORMAL_MONSTER");
         normalMonsterMaxHp = readPositive(normalMonster.path("maxHp"), "NORMAL_MONSTER.maxHp");
         normalMonsterDetectionRange = readNonNegative(
@@ -72,6 +81,15 @@ public class UnitBalance {
         );
         normalMonsterAttackDamage = readNonNegative(normalMonster.path("attackDamage"), "NORMAL_MONSTER.attackDamage");
         normalMonsterAttackRange = readNonNegative(normalMonster.path("attackRange"), "NORMAL_MONSTER.attackRange");
+        normalMonsterAttackCooldownMillis = readPositiveInt(
+                normalMonster.path("attackCooldownMillis"), "NORMAL_MONSTER.attackCooldownMillis"
+        );
+        normalMonsterExperienceReward = readPositiveInt(
+                normalMonster.path("experienceReward"), "NORMAL_MONSTER.experienceReward"
+        );
+        normalMonsterGoldReward = readPositiveInt(
+                normalMonster.path("goldReward"), "NORMAL_MONSTER.goldReward"
+        );
     }
 
     public double getMaxHp(UnitType type) {
@@ -123,6 +141,10 @@ public class UnitBalance {
         return morgatCrushingBlowDurationMillis;
     }
 
+    public int getHeroExperiencePerLevel() {
+        return heroExperiencePerLevel;
+    }
+
     public double getNormalMonsterMaxHp() {
         return normalMonsterMaxHp;
     }
@@ -145,6 +167,18 @@ public class UnitBalance {
 
     public double getNormalMonsterAttackRange() {
         return normalMonsterAttackRange;
+    }
+
+    public int getNormalMonsterAttackCooldownMillis() {
+        return normalMonsterAttackCooldownMillis;
+    }
+
+    public int getNormalMonsterExperienceReward() {
+        return normalMonsterExperienceReward;
+    }
+
+    public int getNormalMonsterGoldReward() {
+        return normalMonsterGoldReward;
     }
 
     private JsonNode loadBalance() {
@@ -208,6 +242,7 @@ public class UnitBalance {
     }
 
     private double readPositive(JsonNode node, String field) {
+
         double value = readNonNegative(node, field);
 
         if (value == 0) {

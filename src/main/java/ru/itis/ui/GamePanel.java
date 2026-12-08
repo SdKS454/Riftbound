@@ -18,6 +18,7 @@ import java.util.List;
 import ru.itis.game.BasicAttack;
 import ru.itis.game.GameMap;
 import ru.itis.game.Health;
+import ru.itis.game.HeroProgress;
 import ru.itis.game.NeutralMonster;
 import ru.itis.game.PathFinder;
 import ru.itis.game.PlayerMovement;
@@ -39,8 +40,12 @@ public class GamePanel extends JPanel {
     private static final int OPPONENT_DIAMETER = 24;
     private static final int NORMAL_MONSTER_DIAMETER = 22;
     private static final int HP_LABEL_SPACING = 18;
+    private static final int HERO_PROGRESS_LABEL_X = 16;
+    private static final int HERO_PROGRESS_LABEL_Y = 24;
     private static final int MOVEMENT_DELAY_MS = 16;
     private static final double MOVEMENT_STEP = 0.05;
+    private static final int PLAYER_START_ROW = 0;
+    private static final int PLAYER_START_COLUMN = 0;
     private static final int OPPONENT_ROW = 0;
     private static final int OPPONENT_COLUMN = 2;
     private static final int NORMAL_MONSTER_ROW = 5;
@@ -67,8 +72,12 @@ public class GamePanel extends JPanel {
     private final Unit player;
     private final Unit opponent;
     private final Unit normalMonsterUnit;
+    private final HeroProgress heroProgress;
+    private final int normalMonsterExperienceReward;
     private final Timer movementTimer;
+    private final Timer playerRespawnTimer;
     private final Timer opponentRespawnTimer;
+    private final Timer normalMonsterRespawnTimer;
     private final Timer normalMonsterTimer;
     private int selectedRow = -1;
     private int selectedColumn = -1;
@@ -85,7 +94,7 @@ public class GamePanel extends JPanel {
 
         this.map = map;
         this.pathFinder = new PathFinder(map);
-        this.playerMovement = createMovementAt(0, 0);
+        this.playerMovement = createMovementAt(PLAYER_START_ROW, PLAYER_START_COLUMN);
         this.opponentMovement = createMovementAt(OPPONENT_ROW, OPPONENT_COLUMN);
         this.normalMonsterMovement = createMovementAt(NORMAL_MONSTER_ROW, NORMAL_MONSTER_COLUMN);
 
@@ -100,16 +109,18 @@ public class GamePanel extends JPanel {
         this.player = playerMovement == null ? null : new Unit(playerMovement, new Health(playerMaxHp), demoAttack);
         this.opponent = opponentMovement == null ? null : new Unit(opponentMovement, new Health(opponentMaxHp), demoAttack);
         this.normalMonsterUnit = createNormalMonsterUnit(balance);
-        this.normalMonsterTimer = createNormalMonsterTimer(balance);
+        this.heroProgress = player != null && playerType != UnitType.MORGAT
+                ? new HeroProgress(balance.getHeroExperiencePerLevel())
+                : null;
+        this.normalMonsterExperienceReward = balance.getNormalMonsterExperienceReward();
 
         // Таймер, который каждые 16 мс будет вызывать движение игрока, то есть movePlayer()
         this.movementTimer = new Timer(MOVEMENT_DELAY_MS, event -> movePlayer());
 
-        this.opponentRespawnTimer = new Timer(RESPAWN_DELAY_MS, event -> {
-            opponent.respawnAt(new PlayerPosition(OPPONENT_ROW, OPPONENT_COLUMN));
-            repaint();
-        });
-        opponentRespawnTimer.setRepeats(false);
+        this.playerRespawnTimer = createRespawnTimer(player, PLAYER_START_ROW, PLAYER_START_COLUMN);
+        this.opponentRespawnTimer = createRespawnTimer(opponent, OPPONENT_ROW, OPPONENT_COLUMN);
+        this.normalMonsterRespawnTimer = createRespawnTimer(normalMonsterUnit, NORMAL_MONSTER_ROW, NORMAL_MONSTER_COLUMN);
+        this.normalMonsterTimer = createNormalMonsterTimer(balance);
 
         setBackground(new Color(28, 32, 36));
 
@@ -149,31 +160,63 @@ public class GamePanel extends JPanel {
     }
 
     private Unit createNormalMonsterUnit(UnitBalance balance) {
+
         if (normalMonsterMovement == null) {
             return null;
         }
 
         Health health = new Health(balance.getNormalMonsterMaxHp());
         BasicAttack attack = new BasicAttack(balance.getNormalMonsterAttackDamage(), balance.getNormalMonsterAttackRange());
+
         return new Unit(normalMonsterMovement, health, attack);
     }
 
+    private Timer createRespawnTimer(Unit unit, int row, int column) {
+
+        Timer timer = new Timer(RESPAWN_DELAY_MS, event -> {
+            unit.respawnAt(new PlayerPosition(row, column));
+            repaint();
+        });
+
+        timer.setRepeats(false);
+        return timer;
+    }
+
     private Timer createNormalMonsterTimer(UnitBalance balance) {
+
         if (normalMonsterUnit == null || player == null) {
             return null;
         }
 
-        NeutralMonster monster = new NeutralMonster(normalMonsterUnit, pathFinder, balance.getNormalMonsterDetectionRange());
+        NeutralMonster monster = new NeutralMonster(
+                normalMonsterUnit,
+                pathFinder,
+                balance.getNormalMonsterDetectionRange(),
+                balance.getNormalMonsterMaxDistanceFromCamp()
+        );
+
         List<Unit> targets = new ArrayList<>();
         targets.add(player);
+
         double stepDistance = MOVEMENT_STEP * balance.getNormalMonsterMovementSpeedMultiplier();
+        int attackCooldownMillis = balance.getNormalMonsterAttackCooldownMillis();
         return new Timer(MOVEMENT_DELAY_MS, event -> {
             PlayerPosition previousPosition = normalMonsterUnit.getPosition();
-            monster.updateMovement(targets, stepDistance);
-            if (normalMonsterUnit.getPosition() != previousPosition) {
+            boolean hit = monster.updateMovementAndAttack(targets, stepDistance, attackCooldownMillis);
+            if (hit && !player.isAlive()) {
+                schedulePlayerRespawn();
+            }
+            if (hit || normalMonsterUnit.getPosition() != previousPosition) {
                 repaint();
             }
         });
+    }
+
+    private void schedulePlayerRespawn() {
+        movementTimer.stop();
+        selectedRow = -1;
+        selectedColumn = -1;
+        playerRespawnTimer.start();
     }
 
     @Override
@@ -220,10 +263,22 @@ public class GamePanel extends JPanel {
             drawUnit(canvas, normalMonsterUnit, normalMonsterMovement, originX, originY,
                     NORMAL_MONSTER_COLOR, NORMAL_MONSTER_DIAMETER);
             drawUnit(canvas, player, playerMovement, originX, originY, PLAYER_COLOR, PLAYER_DIAMETER);
+            drawHeroProgress(canvas);
 
         } finally {
             canvas.dispose();
         }
+    }
+
+    private void drawHeroProgress(Graphics2D canvas) {
+
+        if (heroProgress == null) {
+            return;
+        }
+
+        String label = "Уровень " + heroProgress.getLevel() + " | XP " + heroProgress.getExperience();
+        canvas.setColor(Color.WHITE);
+        canvas.drawString(label, HERO_PROGRESS_LABEL_X, HERO_PROGRESS_LABEL_Y);
     }
 
     private int getOriginX() {
@@ -296,7 +351,7 @@ public class GamePanel extends JPanel {
         int column = (int) cell.getColumn();
 
         if (button == MouseEvent.BUTTON3) {
-            attackOpponentAt(row, column);
+            attackUnitAt(row, column);
         } else {
             selectMovementTarget(row, column);
         }
@@ -306,20 +361,64 @@ public class GamePanel extends JPanel {
         return player != null && player.isAlive();
     }
 
-    private void attackOpponentAt(int row, int column) {
-        if (player != null && opponent != null && row == OPPONENT_ROW && column == OPPONENT_COLUMN
-                && player.tryAttack(opponent)) {
-            handleOpponentHit();
+    private void attackUnitAt(int row, int column) {
+
+        Unit target = findLivingTargetAt(row, column);
+        if (target != null && player.tryAttack(target)) {
+            handleDefeatedTarget(target);
+            repaint();
         }
     }
 
-    private void handleOpponentHit() {
-
-        if (!opponent.isAlive()) {
-            opponentRespawnTimer.start();
+    private Unit findLivingTargetAt(int row, int column) {
+        if (isLivingUnitAt(normalMonsterUnit, row, column)) {
+            return normalMonsterUnit;
         }
 
+        return isLivingUnitAt(opponent, row, column) ? opponent : null;
+    }
+
+    private boolean isLivingUnitAt(Unit unit, int row, int column) {
+
+        if (unit == null || !unit.isAlive()) {
+            return false;
+        }
+
+        PlayerPosition position = unit.getPosition();
+        return row == Math.round(position.getRow()) && column == Math.round(position.getColumn());
+    }
+
+    private List<Unit> collectLivingTargets() {
+        List<Unit> targets = new ArrayList<>();
+        if (opponent != null && opponent.isAlive()) {
+            targets.add(opponent);
+        }
+        if (normalMonsterUnit != null && normalMonsterUnit.isAlive()) {
+            targets.add(normalMonsterUnit);
+        }
+        return targets;
+    }
+
+    private void handleAreaHits(List<Unit> targets) {
+        for (Unit target : targets) {
+            handleDefeatedTarget(target);
+        }
         repaint();
+    }
+
+    private void handleDefeatedTarget(Unit target) {
+        if (target.isAlive()) {
+            return;
+        }
+
+        if (target == normalMonsterUnit) {
+            if (heroProgress != null) {
+                heroProgress.addExperience(normalMonsterExperienceReward);
+            }
+            normalMonsterRespawnTimer.start();
+        } else if (target == opponent) {
+            opponentRespawnTimer.start();
+        }
     }
 
     private void bindCircularStrike(CircularStrike circularStrike) {
@@ -327,25 +426,33 @@ public class GamePanel extends JPanel {
     }
 
     private void bindIceSeal(UnitBalance balance) {
+
         int durationMillis = balance.getEiraIceSealDurationMillis();
+
         IceSeal iceSeal = new IceSeal(
                 balance.getEiraIceSealRange(),
                 balance.getEiraIceSealSpeedMultiplier(),
                 durationMillis
         );
+
         Timer slowIndicatorTimer = createSlowIndicatorTimer(durationMillis);
+
         bindAbilityKey(KeyEvent.VK_W, ICE_SEAL_ACTION, () -> useIceSeal(iceSeal, slowIndicatorTimer));
     }
 
     private void bindCrushingBlow(UnitBalance balance) {
+
         int durationMillis = balance.getMorgatCrushingBlowDurationMillis();
+
         CrushingBlow crushingBlow = new CrushingBlow(
                 balance.getMorgatCrushingBlowDamage(),
                 balance.getMorgatCrushingBlowRadius(),
                 balance.getMorgatCrushingBlowSpeedMultiplier(),
                 durationMillis
         );
+
         Timer slowIndicatorTimer = createSlowIndicatorTimer(durationMillis);
+
         bindAbilityKey(KeyEvent.VK_Q, CRUSHING_BLOW_ACTION, () -> useCrushingBlow(crushingBlow, slowIndicatorTimer));
     }
 
@@ -373,24 +480,13 @@ public class GamePanel extends JPanel {
     }
 
     private void useCircularStrike(CircularStrike circularStrike) {
-
-        if (player == null || opponent == null) {
-            return;
-        }
-
-        List<Unit> targets = new ArrayList<>();
-        targets.add(opponent);
+        List<Unit> targets = collectLivingTargets();
         if (circularStrike.use(player, targets) > 0) {
-            handleOpponentHit();
+            handleAreaHits(targets);
         }
     }
 
     private void useIceSeal(IceSeal iceSeal, Timer slowIndicatorTimer) {
-
-        if (player == null || opponent == null) {
-            return;
-        }
-
         Point cursor = getMousePosition();
 
         if (cursor == null) {
@@ -398,26 +494,19 @@ public class GamePanel extends JPanel {
         }
 
         PlayerPosition cell = getCellAt(cursor.x, cursor.y);
-
-        PlayerPosition opponentPosition = opponent.getPosition();
-        if (cell.getRow() == Math.round(opponentPosition.getRow())
-                && cell.getColumn() == Math.round(opponentPosition.getColumn())
-                && iceSeal.use(player, opponent)) {
+        Unit target = findLivingTargetAt((int) cell.getRow(), (int) cell.getColumn());
+        if (target != null && iceSeal.use(player, target)) {
             slowIndicatorTimer.restart();
             repaint();
         }
     }
 
     private void useCrushingBlow(CrushingBlow crushingBlow, Timer slowIndicatorTimer) {
-        if (player == null || opponent == null) {
-            return;
-        }
+        List<Unit> targets = collectLivingTargets();
 
-        List<Unit> targets = new ArrayList<>();
-        targets.add(opponent);
         if (crushingBlow.use(player, targets) > 0) {
             slowIndicatorTimer.restart();
-            handleOpponentHit();
+            handleAreaHits(targets);
         }
     }
 
