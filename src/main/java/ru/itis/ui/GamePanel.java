@@ -18,6 +18,7 @@ import java.util.List;
 import ru.itis.game.BasicAttack;
 import ru.itis.game.GameMap;
 import ru.itis.game.Health;
+import ru.itis.game.NeutralMonster;
 import ru.itis.game.PathFinder;
 import ru.itis.game.PlayerMovement;
 import ru.itis.game.PlayerPosition;
@@ -36,11 +37,15 @@ public class GamePanel extends JPanel {
     private static final int HALF_CELL_HEIGHT = 16;
     private static final int PLAYER_DIAMETER = 18;
     private static final int OPPONENT_DIAMETER = 24;
+    private static final int NORMAL_MONSTER_DIAMETER = 22;
     private static final int HP_LABEL_SPACING = 18;
     private static final int MOVEMENT_DELAY_MS = 16;
     private static final double MOVEMENT_STEP = 0.05;
     private static final int OPPONENT_ROW = 0;
     private static final int OPPONENT_COLUMN = 2;
+    private static final int NORMAL_MONSTER_ROW = 5;
+    private static final int NORMAL_MONSTER_COLUMN = 3;
+    private static final int RESPAWN_DELAY_MS = 5_000;
     private static final double DEMO_ATTACK_DAMAGE = 25;
     private static final double DEMO_ATTACK_RANGE = 1;
     private static final String CIRCULAR_STRIKE_ACTION = "circularStrike";
@@ -52,14 +57,19 @@ public class GamePanel extends JPanel {
     private static final Color SELECTED_COLOR = new Color(226, 195, 101);
     private static final Color PLAYER_COLOR = new Color(120, 190, 255);
     private static final Color OPPONENT_COLOR = new Color(225, 91, 99);
+    private static final Color NORMAL_MONSTER_COLOR = new Color(233, 177, 71);
 
     private final GameMap map;
     private final PathFinder pathFinder;
     private final PlayerMovement playerMovement;
     private final PlayerMovement opponentMovement;
+    private final PlayerMovement normalMonsterMovement;
     private final Unit player;
     private final Unit opponent;
+    private final Unit normalMonsterUnit;
     private final Timer movementTimer;
+    private final Timer opponentRespawnTimer;
+    private final Timer normalMonsterTimer;
     private int selectedRow = -1;
     private int selectedColumn = -1;
 
@@ -77,6 +87,7 @@ public class GamePanel extends JPanel {
         this.pathFinder = new PathFinder(map);
         this.playerMovement = createMovementAt(0, 0);
         this.opponentMovement = createMovementAt(OPPONENT_ROW, OPPONENT_COLUMN);
+        this.normalMonsterMovement = createMovementAt(NORMAL_MONSTER_ROW, NORMAL_MONSTER_COLUMN);
 
         UnitBalance balance = new UnitBalance();
 
@@ -88,9 +99,17 @@ public class GamePanel extends JPanel {
 
         this.player = playerMovement == null ? null : new Unit(playerMovement, new Health(playerMaxHp), demoAttack);
         this.opponent = opponentMovement == null ? null : new Unit(opponentMovement, new Health(opponentMaxHp), demoAttack);
+        this.normalMonsterUnit = createNormalMonsterUnit(balance);
+        this.normalMonsterTimer = createNormalMonsterTimer(balance);
 
         // Таймер, который каждые 16 мс будет вызывать движение игрока, то есть movePlayer()
         this.movementTimer = new Timer(MOVEMENT_DELAY_MS, event -> movePlayer());
+
+        this.opponentRespawnTimer = new Timer(RESPAWN_DELAY_MS, event -> {
+            opponent.respawnAt(new PlayerPosition(OPPONENT_ROW, OPPONENT_COLUMN));
+            repaint();
+        });
+        opponentRespawnTimer.setRepeats(false);
 
         setBackground(new Color(28, 32, 36));
 
@@ -129,6 +148,50 @@ public class GamePanel extends JPanel {
         return new PlayerMovement(new PlayerPosition(row, column));
     }
 
+    private Unit createNormalMonsterUnit(UnitBalance balance) {
+        if (normalMonsterMovement == null) {
+            return null;
+        }
+
+        Health health = new Health(balance.getNormalMonsterMaxHp());
+        BasicAttack attack = new BasicAttack(balance.getNormalMonsterAttackDamage(), balance.getNormalMonsterAttackRange());
+        return new Unit(normalMonsterMovement, health, attack);
+    }
+
+    private Timer createNormalMonsterTimer(UnitBalance balance) {
+        if (normalMonsterUnit == null || player == null) {
+            return null;
+        }
+
+        NeutralMonster monster = new NeutralMonster(normalMonsterUnit, pathFinder, balance.getNormalMonsterDetectionRange());
+        List<Unit> targets = new ArrayList<>();
+        targets.add(player);
+        double stepDistance = MOVEMENT_STEP * balance.getNormalMonsterMovementSpeedMultiplier();
+        return new Timer(MOVEMENT_DELAY_MS, event -> {
+            PlayerPosition previousPosition = normalMonsterUnit.getPosition();
+            monster.updateMovement(targets, stepDistance);
+            if (normalMonsterUnit.getPosition() != previousPosition) {
+                repaint();
+            }
+        });
+    }
+
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        if (normalMonsterTimer != null) {
+            normalMonsterTimer.start();
+        }
+    }
+
+    @Override
+    public void removeNotify() {
+        if (normalMonsterTimer != null) {
+            normalMonsterTimer.stop();
+        }
+        super.removeNotify();
+    }
+
     @Override
     protected void paintComponent(Graphics graphics) {
 
@@ -153,8 +216,10 @@ public class GamePanel extends JPanel {
                 }
             }
 
-            drawUnit(canvas, opponent, originX, originY, OPPONENT_COLOR);
-            drawUnit(canvas, player, originX, originY, PLAYER_COLOR);
+            drawUnit(canvas, opponent, opponentMovement, originX, originY, OPPONENT_COLOR, OPPONENT_DIAMETER);
+            drawUnit(canvas, normalMonsterUnit, normalMonsterMovement, originX, originY,
+                    NORMAL_MONSTER_COLOR, NORMAL_MONSTER_DIAMETER);
+            drawUnit(canvas, player, playerMovement, originX, originY, PLAYER_COLOR, PLAYER_DIAMETER);
 
         } finally {
             canvas.dispose();
@@ -221,6 +286,11 @@ public class GamePanel extends JPanel {
     }
 
     private void handleCellClick(int x, int y, int button) {
+
+        if (!hasLivingPlayer()) {
+            return;
+        }
+
         PlayerPosition cell = getCellAt(x, y);
         int row = (int) cell.getRow();
         int column = (int) cell.getColumn();
@@ -232,11 +302,24 @@ public class GamePanel extends JPanel {
         }
     }
 
+    private boolean hasLivingPlayer() {
+        return player != null && player.isAlive();
+    }
+
     private void attackOpponentAt(int row, int column) {
         if (player != null && opponent != null && row == OPPONENT_ROW && column == OPPONENT_COLUMN
                 && player.tryAttack(opponent)) {
-            repaint();
+            handleOpponentHit();
         }
+    }
+
+    private void handleOpponentHit() {
+
+        if (!opponent.isAlive()) {
+            opponentRespawnTimer.start();
+        }
+
+        repaint();
     }
 
     private void bindCircularStrike(CircularStrike circularStrike) {
@@ -282,7 +365,9 @@ public class GamePanel extends JPanel {
         getActionMap().put(actionName, new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent event) {
-                action.run();
+                if (hasLivingPlayer()) {
+                    action.run();
+                }
             }
         });
     }
@@ -296,7 +381,7 @@ public class GamePanel extends JPanel {
         List<Unit> targets = new ArrayList<>();
         targets.add(opponent);
         if (circularStrike.use(player, targets) > 0) {
-            repaint();
+            handleOpponentHit();
         }
     }
 
@@ -332,7 +417,7 @@ public class GamePanel extends JPanel {
         targets.add(opponent);
         if (crushingBlow.use(player, targets) > 0) {
             slowIndicatorTimer.restart();
-            repaint();
+            handleOpponentHit();
         }
     }
 
@@ -396,18 +481,10 @@ public class GamePanel extends JPanel {
         PlayerPosition position = playerMovement.getPosition();
 
         // Округление надо для корректных индексов нашей мапы, допустим, сейчас мы в (2, 3.7), тогда ближайший центр в (2, 4), оттуда и считаем новый путь
-        int startRow = (int) Math.round(position.getRow());
-        int startColumn = (int) Math.round(position.getColumn());
+        List<PlayerPosition> path = pathFinder.findPath(position, row, column);
 
-        List<PlayerPosition> path = pathFinder.findPath(startRow, startColumn, row, column);
-
-        if (path.isEmpty() && (startRow != row || startColumn != column)) {
+        if (path.isEmpty() && (position.getRow() != row || position.getColumn() != column)) {
             return false;
-        }
-
-        if (position.getRow() != startRow || position.getColumn() != startColumn) {
-            path = new ArrayList<>(path);
-            path.add(0, new PlayerPosition(startRow, startColumn));
         }
 
         playerMovement.setPath(path);
@@ -422,6 +499,12 @@ public class GamePanel extends JPanel {
     }
 
     private void movePlayer() {
+
+        if (!hasLivingPlayer()) {
+            movementTimer.stop();
+            repaint();
+            return;
+        }
 
         playerMovement.move(MOVEMENT_STEP * playerMovement.getSpeedMultiplier());
 
@@ -447,9 +530,10 @@ public class GamePanel extends JPanel {
         canvas.drawPolygon(xPoints, yPoints, xPoints.length);
     }
 
-    private void drawUnit(Graphics2D canvas, Unit unit, int originX, int originY, Color color) {
+    private void drawUnit(Graphics2D canvas, Unit unit, PlayerMovement unitMovement, int originX, int originY,
+                          Color color, int diameter) {
 
-        if (unit == null) {
+        if (unit == null || !unit.isAlive()) {
             return;
         }
 
@@ -460,15 +544,16 @@ public class GamePanel extends JPanel {
 
         int x = toScreenX(row, column, originX);
         int y = toScreenY(row, column, originY);
-        int diameter = unit == opponent ? OPPONENT_DIAMETER : PLAYER_DIAMETER;
         int radius = diameter / 2;
 
         canvas.setColor(color);
         canvas.fillOval(x - radius, y - radius, diameter, diameter);
 
         int hpLabelY = unit == player ? getPlayerHpLabelY(y, originY) : y;
+        if (unit == normalMonsterUnit) {
+            hpLabelY += HP_LABEL_SPACING;
+        }
 
-        PlayerMovement unitMovement = unit == player ? playerMovement : opponentMovement;
         double speedMultiplier = unitMovement.getSpeedMultiplier();
 
         String label = "HP " + unit.getCurrentHp();
@@ -487,7 +572,7 @@ public class GamePanel extends JPanel {
 
         int labelY = Math.max(HP_LABEL_SPACING, playerY - HP_LABEL_SPACING);
 
-        if (opponent == null) {
+        if (opponent == null || !opponent.isAlive()) {
             return labelY;
         }
 

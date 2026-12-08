@@ -23,6 +23,12 @@ public class UnitBalance {
     private final double morgatCrushingBlowRadius;
     private final double morgatCrushingBlowSpeedMultiplier;
     private final int morgatCrushingBlowDurationMillis;
+    private final double normalMonsterMaxHp;
+    private final double normalMonsterDetectionRange;
+    private final double normalMonsterMaxDistanceFromCamp;
+    private final double normalMonsterMovementSpeedMultiplier;
+    private final double normalMonsterAttackDamage;
+    private final double normalMonsterAttackRange;
 
     public UnitBalance() {
 
@@ -52,6 +58,20 @@ public class UnitBalance {
         morgatCrushingBlowDurationMillis = readPositiveInt(
                 crushingBlow.path("durationMillis"), "MORGAT.crushingBlow.durationMillis"
         );
+
+        JsonNode normalMonster = root.path("NORMAL_MONSTER");
+        normalMonsterMaxHp = readPositive(normalMonster.path("maxHp"), "NORMAL_MONSTER.maxHp");
+        normalMonsterDetectionRange = readNonNegative(
+                normalMonster.path("detectionRange"), "NORMAL_MONSTER.detectionRange"
+        );
+        normalMonsterMaxDistanceFromCamp = readPositive(
+                normalMonster.path("maxDistanceFromCamp"), "NORMAL_MONSTER.maxDistanceFromCamp"
+        );
+        normalMonsterMovementSpeedMultiplier = readPositive(
+                normalMonster.path("movementSpeedMultiplier"), "NORMAL_MONSTER.movementSpeedMultiplier"
+        );
+        normalMonsterAttackDamage = readNonNegative(normalMonster.path("attackDamage"), "NORMAL_MONSTER.attackDamage");
+        normalMonsterAttackRange = readNonNegative(normalMonster.path("attackRange"), "NORMAL_MONSTER.attackRange");
     }
 
     public double getMaxHp(UnitType type) {
@@ -101,6 +121,30 @@ public class UnitBalance {
 
     public int getMorgatCrushingBlowDurationMillis() {
         return morgatCrushingBlowDurationMillis;
+    }
+
+    public double getNormalMonsterMaxHp() {
+        return normalMonsterMaxHp;
+    }
+
+    public double getNormalMonsterDetectionRange() {
+        return normalMonsterDetectionRange;
+    }
+
+    public double getNormalMonsterMaxDistanceFromCamp() {
+        return normalMonsterMaxDistanceFromCamp;
+    }
+
+    public double getNormalMonsterMovementSpeedMultiplier() {
+        return normalMonsterMovementSpeedMultiplier;
+    }
+
+    public double getNormalMonsterAttackDamage() {
+        return normalMonsterAttackDamage;
+    }
+
+    public double getNormalMonsterAttackRange() {
+        return normalMonsterAttackRange;
     }
 
     private JsonNode loadBalance() {
@@ -158,6 +202,16 @@ public class UnitBalance {
 
         if (!node.isNumber() || !Double.isFinite(value) || value < 0) {
             throw new IllegalStateException("Expected a finite non-negative number for " + field);
+        }
+
+        return value;
+    }
+
+    private double readPositive(JsonNode node, String field) {
+        double value = readNonNegative(node, field);
+
+        if (value == 0) {
+            throw new IllegalStateException("Expected a positive number for " + field);
         }
 
         return value;

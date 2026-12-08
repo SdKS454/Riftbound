@@ -23,6 +23,38 @@ public class PathFinder {
         this.map = map;
     }
 
+    public List<PlayerPosition> findPath(PlayerPosition position, int targetRow, int targetColumn) {
+
+        if (position == null) {
+            throw new IllegalArgumentException("The starting position is required");
+        }
+
+        long roundedRow = Math.round(position.getRow());
+        long roundedColumn = Math.round(position.getColumn());
+        if (roundedRow < 0 || roundedRow >= map.getRowCount()
+                || roundedColumn < 0 || roundedColumn >= map.getColumnCount()) {
+            return new ArrayList<>();
+        }
+
+        int startRow = (int) roundedRow;
+        int startColumn = (int) roundedColumn;
+        if (!map.isWalkable(startRow, startColumn)) {
+            return new ArrayList<>();
+        }
+
+        List<PlayerPosition> path = findPath(startRow, startColumn, targetRow, targetColumn);
+
+        if (path.isEmpty() && (startRow != targetRow || startColumn != targetColumn)) {
+            return path;
+        }
+
+        if (position.getRow() != startRow || position.getColumn() != startColumn) {
+            path.add(0, new PlayerPosition(startRow, startColumn));
+        }
+
+        return path;
+    }
+
     public List<PlayerPosition> findPath(int startRow, int startColumn, int targetRow, int targetColumn) {
 
         if (!map.isWalkable(startRow, startColumn) || !map.isWalkable(targetRow, targetColumn)) {

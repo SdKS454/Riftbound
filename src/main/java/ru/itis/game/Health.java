@@ -44,4 +44,9 @@ public class Health {
         }
 
     }
+
+    // модификатор доступа - package private, только внутри пакета можно обращаться к этому методу
+    void restoreToMax() {
+        currentHp = maxHp;
+    }
 }

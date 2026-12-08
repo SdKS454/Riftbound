@@ -60,6 +60,18 @@ public class PlayerMovement {
         remainingPath = new ArrayDeque<>(path);
     }
 
+    //package-private модификатор как в Health
+    void resetAt(PlayerPosition position) {
+
+        if (position == null) {
+            throw new IllegalArgumentException("The starting position is required");
+        }
+
+        this.position = position;
+        remainingPath.clear();
+        slowDurationNanos = 0;
+    }
+
     public void move(double distance) {
 
         if (!Double.isFinite(distance) || distance < 0) {

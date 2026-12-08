@@ -1,0 +1,173 @@
+package ru.itis.game;
+
+import java.util.List;
+import java.util.Optional;
+
+public class NeutralMonster {
+
+    private final Unit unit;
+    private final PathFinder pathFinder;
+    private final double detectionRange;
+    private final double maxDistanceFromCamp;
+    private final PlayerPosition campPosition;
+    private int destinationRow = -1;
+    private int destinationColumn = -1;
+    private boolean chasingDestination;
+    private boolean returningToCamp;
+    private PlayerPosition chaseBoundary;
+
+    public NeutralMonster(Unit unit, PathFinder pathFinder, double detectionRange) {
+        this(unit, pathFinder, detectionRange, Double.MAX_VALUE);
+    }
+
+    public NeutralMonster(Unit unit, PathFinder pathFinder, double detectionRange, double maxDistanceFromCamp) {
+
+        if (unit == null || pathFinder == null) {
+            throw new IllegalArgumentException("The monster unit and path finder are required");
+        }
+
+        if (!Double.isFinite(detectionRange) || detectionRange < 0) {
+            throw new IllegalArgumentException("The detection range must be finite and non-negative");
+        }
+
+        if (!Double.isFinite(maxDistanceFromCamp) || maxDistanceFromCamp <= 0) {
+            throw new IllegalArgumentException("The maximum distance from camp must be finite and positive");
+        }
+
+        this.unit = unit;
+        this.pathFinder = pathFinder;
+        this.detectionRange = detectionRange;
+        this.maxDistanceFromCamp = maxDistanceFromCamp;
+        PlayerPosition position = unit.getPosition();
+        this.campPosition = new PlayerPosition(toCellIndex(position.getRow()), toCellIndex(position.getColumn()));
+    }
+
+    public Optional<Unit> findTarget(List<Unit> candidates) {
+
+        if (candidates == null) {
+            throw new IllegalArgumentException("The target candidates are required");
+        }
+
+        if (!unit.isAlive() || returningToCamp) {
+            return Optional.empty();
+        }
+
+        Unit closestTarget = null;
+        double closestDistance = Double.POSITIVE_INFINITY;
+
+        for (Unit candidate : candidates) {
+            if (candidate == null || candidate == unit || !candidate.isAlive()) {
+                continue;
+            }
+
+            double distance = unit.distanceTo(candidate);
+            if (distance <= detectionRange && distance < closestDistance) {
+                closestTarget = candidate;
+                closestDistance = distance;
+            }
+        }
+
+        return Optional.ofNullable(closestTarget);
+    }
+
+    public void updateMovement(List<Unit> candidates, double stepDistance) {
+
+        if (!Double.isFinite(stepDistance) || stepDistance < 0) {
+            throw new IllegalArgumentException("The distance must be finite and non-negative");
+        }
+
+        if (candidates == null) {
+            throw new IllegalArgumentException("The target candidates are required");
+        }
+
+        if (!unit.isAlive()) {
+            destinationRow = -1;
+            destinationColumn = -1;
+            returningToCamp = false;
+            chaseBoundary = null;
+            return;
+        }
+
+        updateDestination(candidates);
+        unit.advanceMovement(stepDistance);
+    }
+
+    private void updateDestination(List<Unit> candidates) {
+        PlayerPosition position = unit.getPosition();
+        boolean atCamp = isAt(position, campPosition);
+        returningToCamp = !atCamp && (returningToCamp || hasReachedChaseLimit(position));
+
+        Optional<Unit> target = findTarget(candidates);
+        boolean chasing = target.isPresent();
+        returningToCamp = !atCamp && !chasing;
+        PlayerPosition destination = chasing ? target.get().getPosition() : campPosition;
+        updateMovementPath(destination, chasing);
+    }
+
+    private boolean hasReachedChaseLimit(PlayerPosition position) {
+        return distanceFromCamp(position) >= maxDistanceFromCamp
+                || (chaseBoundary != null && isAt(position, chaseBoundary));
+    }
+
+    private void updateMovementPath(PlayerPosition destination, boolean chasing) {
+        int row = toCellIndex(destination.getRow());
+        int column = toCellIndex(destination.getColumn());
+
+        if (row == destinationRow && column == destinationColumn && chasing == chasingDestination) {
+            return;
+        }
+
+        PlayerPosition position = unit.getPosition();
+        List<PlayerPosition> path = pathFinder.findPath(position, row, column);
+
+        if (isOnFirstSegment(position, path)) {
+            path.remove(0);
+        }
+
+        chaseBoundary = chasing ? trimChasePath(path, position) : null;
+        unit.setMovementPath(path);
+        destinationRow = row;
+        destinationColumn = column;
+        chasingDestination = chasing;
+    }
+
+    private PlayerPosition trimChasePath(List<PlayerPosition> path, PlayerPosition position) {
+        for (int index = 0; index < path.size(); index++) {
+            double distance = distanceFromCamp(path.get(index));
+            if (distance >= maxDistanceFromCamp) {
+                int firstExcluded = distance == maxDistanceFromCamp ? index + 1 : index;
+                path.subList(firstExcluded, path.size()).clear();
+                return firstExcluded == 0 ? position : path.get(firstExcluded - 1);
+            }
+        }
+
+        return null;
+    }
+
+    private double distanceFromCamp(PlayerPosition position) {
+        return Math.hypot(position.getRow() - campPosition.getRow(), position.getColumn() - campPosition.getColumn());
+    }
+
+    private static boolean isAt(PlayerPosition position, PlayerPosition destination) {
+        return position.getRow() == destination.getRow() && position.getColumn() == destination.getColumn();
+    }
+
+    private static int toCellIndex(double coordinate) {
+        long rounded = Math.round(coordinate);
+        return rounded >= 0 && rounded <= Integer.MAX_VALUE ? (int) rounded : -1;
+    }
+
+    private boolean isOnFirstSegment(PlayerPosition position, List<PlayerPosition> path) {
+
+        if (path.size() < 2) {
+            return false;
+        }
+
+        PlayerPosition start = path.get(0);
+        PlayerPosition end = path.get(1);
+        return position.getRow() >= Math.min(start.getRow(), end.getRow())
+                && position.getRow() <= Math.max(start.getRow(), end.getRow())
+                && position.getColumn() >= Math.min(start.getColumn(), end.getColumn())
+                && position.getColumn() <= Math.max(start.getColumn(), end.getColumn());
+    }
+}
