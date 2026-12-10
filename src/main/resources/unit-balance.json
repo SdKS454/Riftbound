@@ -13,7 +13,7 @@
   },
   "MORGAT": {
     "maxHp": 2700,
-    "crushingBlow": { "damage": 100, "radius": 2, "speedMultiplier": 0.7, "durationMillis": 2000 }
+    "crushingBlow": { "damage": 20, "radius": 2, "speedMultiplier": 0.7, "durationMillis": 2000 }
   },
   "HERO_PROGRESSION": {
     "experiencePerLevel": 100
