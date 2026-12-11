@@ -4,7 +4,11 @@ public enum MessageType {
 
     JOIN_REQUEST(1),
     LOBBY_STATE(2),
-    JOIN_REJECTED(3);
+    JOIN_REJECTED(3),
+    SELECT_CHARACTER(4),
+    CHARACTER_SELECTION_REJECTED(5),
+    CANCEL_CHARACTER_SELECTION(6),
+    MATCH_STARTED(7);
 
     private final int code;
 
