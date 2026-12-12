@@ -1,6 +1,7 @@
 package ru.itis.game;
 
 import java.util.List;
+import java.util.Optional;
 
 public class Unit {
 
@@ -21,6 +22,10 @@ public class Unit {
 
     public PlayerPosition getPosition() {
         return movement.getPosition();
+    }
+
+    Optional<PlayerPosition> getDestination() {
+        return movement.getDestination();
     }
 
     void setMovementPath(List<PlayerPosition> path) {
@@ -46,12 +51,20 @@ public class Unit {
         return health.isAlive();
     }
 
+    void takeDamageFraction(double fraction) {
+        health.decreaseBy(health.getMaxHp() * fraction);
+    }
+
     public void respawnAt(PlayerPosition position) {
 
         if (isAlive()) {
             return;
         }
 
+        resetAtFullHealth(position);
+    }
+
+    void resetAtFullHealth(PlayerPosition position) {
         movement.resetAt(position);
         health.restoreToMax();
     }

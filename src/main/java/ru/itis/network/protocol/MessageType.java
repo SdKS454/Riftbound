@@ -8,7 +8,11 @@ public enum MessageType {
     SELECT_CHARACTER(4),
     CHARACTER_SELECTION_REJECTED(5),
     CANCEL_CHARACTER_SELECTION(6),
-    MATCH_STARTED(7);
+    MATCH_STARTED(7),
+    MOVE_REQUEST(8),
+    ATTACK_REQUEST(9),
+    MATCH_STATE(10),
+    CIRCULAR_STRIKE_REQUEST(11);
 
     private final int code;
 

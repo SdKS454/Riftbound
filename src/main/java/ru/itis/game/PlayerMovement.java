@@ -3,6 +3,7 @@ package ru.itis.game;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
+import java.util.Optional;
 
 public class PlayerMovement {
 
@@ -25,6 +26,10 @@ public class PlayerMovement {
 
     public PlayerPosition getPosition() {
         return position;
+    }
+
+    Optional<PlayerPosition> getDestination() {
+        return Optional.ofNullable(remainingPath.peekLast());
     }
 
     public void applySlow(double speedMultiplier, long durationMillis) {

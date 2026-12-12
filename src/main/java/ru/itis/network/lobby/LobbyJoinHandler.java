@@ -28,6 +28,7 @@ public final class LobbyJoinHandler {
         }
 
         String name;
+
         try {
             name = messages.readName(request);
         } catch (IllegalArgumentException exception) {
@@ -35,6 +36,7 @@ public final class LobbyJoinHandler {
         }
 
         Optional<String> rejection = lobby.tryJoin(name);
+
         if (rejection.isPresent()) {
             return messages.createJoinRejected(rejection.get());
         }

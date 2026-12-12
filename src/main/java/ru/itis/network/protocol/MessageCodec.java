@@ -18,9 +18,12 @@ public final class MessageCodec {
 
     public static void write(OutputStream output, Message message) throws IOException {
 
+        // ByteBuffer - класс из nio для удобного чтения и записи байтов :)
         ByteBuffer body = StandardCharsets.UTF_8.newEncoder()
                 .encode(CharBuffer.wrap(message.getJson()));
+
         int bodyLength = body.remaining();
+
         checkBodyLength(bodyLength);
 
         ByteBuffer frame = ByteBuffer.allocate(HEADER_SIZE_BYTES + bodyLength);
@@ -75,5 +78,6 @@ public final class MessageCodec {
         if (bodyLength < 1 || bodyLength > MAX_BODY_SIZE_BYTES) {
             throw new IllegalArgumentException("Invalid message body length " + bodyLength);
         }
+
     }
 }

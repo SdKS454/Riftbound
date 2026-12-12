@@ -193,9 +193,11 @@ public final class LobbyMessages {
         ArrayNode names = body.putArray("players");
 
         for (String player : players) {
+
             if (player == null) {
                 throw new IllegalArgumentException("Player name is required");
             }
+
             names.add(player);
         }
 

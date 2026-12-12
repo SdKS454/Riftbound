@@ -1,8 +1,10 @@
 package ru.itis.network.lobby;
 
+import ru.itis.game.MatchPhase;
 import ru.itis.game.UnitType;
 import ru.itis.network.TcpClient;
 import ru.itis.network.protocol.LobbyMessages;
+import ru.itis.network.protocol.MatchMessages;
 import ru.itis.network.protocol.Message;
 import ru.itis.network.protocol.MessageCodec;
 import ru.itis.network.protocol.MessageType;
@@ -15,13 +17,20 @@ public final class LobbyClient implements Closeable {
 
     private final TcpClient client;
     private final LobbyMessages messages = new LobbyMessages();
+    private final MatchMessages matchMessages = new MatchMessages();
 
     public LobbyClient(String host, int port, String name) throws IOException {
+        this(host, port, name, 0);
+    }
+
+    public LobbyClient(String host, int port, String name, int joinTimeoutMillis) throws IOException {
 
         Message request = messages.createJoinRequest(name);
-        client = new TcpClient(host, port);
+
+        client = new TcpClient(host, port, joinTimeoutMillis);
 
         try {
+            client.getSocket().setSoTimeout(joinTimeoutMillis);
             MessageCodec.write(client.getSocket().getOutputStream(), request);
         } catch (IOException | IllegalArgumentException exception) {
             try (client) {
@@ -31,11 +40,33 @@ public final class LobbyClient implements Closeable {
     }
 
     public void sendCharacterSelection(UnitType character) throws IOException {
-        sendLobbyMessage(messages.createCharacterSelection(character));
+        sendMessage(messages.createCharacterSelection(character));
     }
 
     public void sendCancelCharacterSelection() throws IOException {
-        sendLobbyMessage(messages.createCancelCharacterSelection());
+        sendMessage(messages.createCancelCharacterSelection());
+    }
+
+    public void sendMoveRequest(int row, int column, MatchPhase phase) throws IOException {
+        sendMessage(matchMessages.createMoveRequest(row, column, phase));
+    }
+
+    public void sendAttackRequest(UnitType target, MatchPhase phase) throws IOException {
+        sendMessage(matchMessages.createAttackRequest(target, phase));
+    }
+
+    public void sendCircularStrikeRequest(MatchPhase phase) throws IOException {
+        sendMessage(matchMessages.createCircularStrikeRequest(phase));
+    }
+
+    public Message readInitialLobbyState() throws IOException {
+        Message response = readLobbyMessage();
+        if (response.getType() != MessageType.LOBBY_STATE) {
+            throw new IOException("Сервер не подтвердил вход в лобби.");
+        }
+
+        client.getSocket().setSoTimeout(0);
+        return response;
     }
 
     public Message readLobbyMessage() throws IOException {
@@ -52,7 +83,7 @@ public final class LobbyClient implements Closeable {
         }
 
         if (type != MessageType.LOBBY_STATE && type != MessageType.CHARACTER_SELECTION_REJECTED
-                && type != MessageType.MATCH_STARTED) {
+                && type != MessageType.MATCH_STARTED && type != MessageType.MATCH_STATE) {
             throw new IOException("Unexpected lobby message type " + type);
         }
 
@@ -75,7 +106,7 @@ public final class LobbyClient implements Closeable {
         client.close();
     }
 
-    private synchronized void sendLobbyMessage(Message request) throws IOException {
+    private synchronized void sendMessage(Message request) throws IOException {
         try {
             MessageCodec.write(client.getSocket().getOutputStream(), request);
         } catch (IOException exception) {

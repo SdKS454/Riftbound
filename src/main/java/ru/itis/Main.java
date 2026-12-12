@@ -7,8 +7,14 @@ import javax.swing.JPanel;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 import java.awt.GridLayout;
+import java.util.HashMap;
+import java.util.Map;
 
+import ru.itis.game.BasicAttack;
 import ru.itis.game.GameMap;
+import ru.itis.game.Match;
+import ru.itis.game.PlayerPosition;
+import ru.itis.game.UnitBalance;
 import ru.itis.game.UnitType;
 import ru.itis.ui.GamePanel;
 import ru.itis.ui.LobbyController;
@@ -20,6 +26,9 @@ public class Main {
     private static final String DEFAULT_LOBBY_PORT = "5000";
     private static final String INVALID_PORT_MESSAGE = "Введите порт от 1 до 65535";
     private static final int MAX_PLAYER_NAME_LENGTH = 32;
+    private static final double DEMO_ATTACK_DAMAGE = 25.0;
+    private static final double DEMO_ATTACK_RANGE = 1.0;
+    private static final int DEMO_ATTACK_INTERVAL_MILLIS = 1_000;
 
     public static void main(String[] args) {
 
@@ -37,6 +46,7 @@ public class Main {
     private static JPanel createMainMenu(JFrame frame) {
 
         JPanel menu = new JPanel();
+        JLabel statusLabel = new JLabel();
         JButton localGameButton = new JButton("Локальная игра");
 
         localGameButton.addActionListener(event -> {
@@ -46,22 +56,27 @@ public class Main {
             }
         });
 
-        LobbyController lobby = new LobbyController(frame, () -> {
-            localGameButton.setEnabled(true);
-            showPanel(frame, menu, GAME_TITLE);
-        });
+        GameMap matchMap = createDemoMap();
+        GameMap arenaMap = createFinalArenaMap();
+        LobbyController lobby = new LobbyController(frame, matchMap, arenaMap,
+                () -> createDemoMatch(matchMap, arenaMap), message -> {
+                    localGameButton.setEnabled(true);
+                    statusLabel.setText(message);
+                    if (frame.getContentPane() != menu) {
+                        showPanel(frame, menu, GAME_TITLE);
+                    }
+                });
 
-        menu.add(createLobbyForm(lobby, localGameButton));
+        menu.add(createLobbyForm(lobby, localGameButton, statusLabel));
 
         return menu;
     }
 
-    private static JPanel createLobbyForm(LobbyController lobby, JButton localGameButton) {
+    private static JPanel createLobbyForm(LobbyController lobby, JButton localGameButton, JLabel statusLabel) {
 
         JTextField nameField = new JTextField();
         JTextField addressField = new JTextField(DEFAULT_HOST_ADDRESS);
         JTextField portField = new JTextField(DEFAULT_LOBBY_PORT);
-        JLabel errorLabel = new JLabel();
 
         JPanel form = new JPanel(new GridLayout(0, 1, 0, 6));
         form.add(new JLabel("Имя игрока"));
@@ -71,12 +86,12 @@ public class Main {
         form.add(new JLabel("Порт"));
         form.add(portField);
         form.add(createMainMenuButtons(
-                () -> hostLobby(lobby, nameField.getText(), portField.getText(), errorLabel, localGameButton),
+                () -> hostLobby(lobby, nameField.getText(), portField.getText(), statusLabel, localGameButton),
                 () -> joinLobby(lobby, nameField.getText(), addressField.getText(), portField.getText(),
-                        errorLabel, localGameButton),
+                        statusLabel, localGameButton),
                 localGameButton));
 
-        form.add(errorLabel);
+        form.add(statusLabel);
 
         return form;
     }
@@ -98,7 +113,7 @@ public class Main {
         return buttons;
     }
 
-    private static void hostLobby(LobbyController lobby, String playerName, String portText, JLabel errorLabel,
+    private static void hostLobby(LobbyController lobby, String playerName, String portText, JLabel statusLabel,
                                   JButton localGameButton) {
 
         if (!localGameButton.isEnabled()) {
@@ -109,15 +124,15 @@ public class Main {
             String name = readPlayerName(playerName);
             int port = readLobbyPort(portText);
             localGameButton.setEnabled(false);
+            statusLabel.setText("Запуск лобби…");
             lobby.host(port, name);
-            errorLabel.setText("");
         } catch (IllegalArgumentException exception) {
-            errorLabel.setText(exception.getMessage());
+            statusLabel.setText(exception.getMessage());
         }
     }
 
     private static void joinLobby(LobbyController lobby, String playerName, String hostAddress, String portText,
-                                  JLabel errorLabel, JButton localGameButton) {
+                                  JLabel statusLabel, JButton localGameButton) {
 
         if (!localGameButton.isEnabled()) {
             return;
@@ -132,10 +147,10 @@ public class Main {
 
             int port = readLobbyPort(portText);
             localGameButton.setEnabled(false);
+            statusLabel.setText("Подключение к лобби…");
             lobby.join(address, port, name);
-            errorLabel.setText("");
         } catch (IllegalArgumentException exception) {
-            errorLabel.setText(exception.getMessage());
+            statusLabel.setText(exception.getMessage());
         }
     }
 
@@ -189,6 +204,40 @@ public class Main {
         frame.setContentPane(panel);
         frame.revalidate();
         frame.repaint();
+    }
+
+    private static Match createDemoMatch(GameMap map, GameMap arena) {
+        Map<UnitType, PlayerPosition> startPositions = new HashMap<>();
+        startPositions.put(UnitType.KAEL, new PlayerPosition(0, 0));
+        startPositions.put(UnitType.LYRA, new PlayerPosition(0, 1));
+        startPositions.put(UnitType.EIRA, new PlayerPosition(0, 2));
+        startPositions.put(UnitType.MORGAT, new PlayerPosition(5, 7));
+
+        Map<UnitType, PlayerPosition> arenaPositions = new HashMap<>();
+        arenaPositions.put(UnitType.KAEL, new PlayerPosition(1, 1));
+        arenaPositions.put(UnitType.LYRA, new PlayerPosition(1, 2));
+        arenaPositions.put(UnitType.EIRA, new PlayerPosition(2, 1));
+        arenaPositions.put(UnitType.MORGAT, new PlayerPosition(6, 6));
+
+        BasicAttack attack = new BasicAttack(DEMO_ATTACK_DAMAGE, DEMO_ATTACK_RANGE);
+        return new Match(map, startPositions, new UnitBalance(), attack, DEMO_ATTACK_INTERVAL_MILLIS,
+                arena, arenaPositions);
+    }
+
+    private static GameMap createFinalArenaMap() {
+        boolean open = true;
+        boolean wall = false;
+        boolean[][] cells = {
+                {wall, wall, open, open, open, open, wall, wall},
+                {wall, open, open, open, open, open, open, wall},
+                {open, open, open, open, open, open, open, open},
+                {open, open, open, open, open, open, open, open},
+                {open, open, open, open, open, open, open, open},
+                {open, open, open, open, open, open, open, open},
+                {wall, open, open, open, open, open, open, wall},
+                {wall, wall, open, open, open, open, wall, wall}
+        };
+        return new GameMap(cells);
     }
 
     private static GameMap createDemoMap() {
