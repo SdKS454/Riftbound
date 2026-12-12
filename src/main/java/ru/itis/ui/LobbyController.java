@@ -279,6 +279,7 @@ public final class LobbyController {
         startingMatch = false;
         activeMatchPanel = new MatchPanel(matchMap, arenaMap, character,
                 target -> requestMove(panel, target), target -> requestAttack(panel, target),
+                index -> requestNeutralMonsterAttack(panel, index),
                 () -> requestCircularStrike(panel));
         JButton leaveButton = new JButton("Выйти из матча");
         leaveButton.addActionListener(event -> leaveLobby());
@@ -342,6 +343,22 @@ public final class LobbyController {
         }
     }
 
+    private void requestNeutralMonsterAttack(LobbyPanel panel, int monsterIndex) {
+        MatchPhase phase = findRequestPhase(panel).orElse(null);
+        if (phase != MatchPhase.DEVELOPMENT) {
+            return;
+        }
+
+        if (connection instanceof LobbyServer) {
+            LobbyServer server = (LobbyServer) connection;
+            requestSender.execute(() -> server.submitHostMatchRequest(
+                    matchMessages.createNeutralMonsterAttackRequest(monsterIndex, phase)));
+        } else if (connection instanceof LobbyClient) {
+            LobbyClient client = (LobbyClient) connection;
+            requestSender.execute(() -> sendGuestNeutralMonsterAttack(panel, client, monsterIndex, phase));
+        }
+    }
+
     private Optional<MatchPhase> findRequestPhase(LobbyPanel panel) {
         if (panel != activePanel || activeMatchPanel == null || leavingLobby || connection == null) {
             return Optional.empty();
@@ -360,6 +377,15 @@ public final class LobbyController {
     private void sendGuestAttack(LobbyPanel panel, LobbyClient client, UnitType target, MatchPhase phase) {
         try {
             client.sendAttackRequest(target, phase);
+        } catch (IOException exception) {
+            showConnectionError(panel, exception);
+        }
+    }
+
+    private void sendGuestNeutralMonsterAttack(LobbyPanel panel, LobbyClient client, int monsterIndex,
+                                               MatchPhase phase) {
+        try {
+            client.sendNeutralMonsterAttackRequest(monsterIndex, phase);
         } catch (IOException exception) {
             showConnectionError(panel, exception);
         }

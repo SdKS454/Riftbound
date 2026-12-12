@@ -8,6 +8,7 @@ import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 import java.awt.GridLayout;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import ru.itis.game.BasicAttack;
@@ -219,9 +220,10 @@ public class Main {
         arenaPositions.put(UnitType.EIRA, new PlayerPosition(2, 1));
         arenaPositions.put(UnitType.MORGAT, new PlayerPosition(6, 6));
 
+        List<PlayerPosition> campPositions = List.of(new PlayerPosition(5, 3), new PlayerPosition(2, 5));
         BasicAttack attack = new BasicAttack(DEMO_ATTACK_DAMAGE, DEMO_ATTACK_RANGE);
         return new Match(map, startPositions, new UnitBalance(), attack, DEMO_ATTACK_INTERVAL_MILLIS,
-                arena, arenaPositions);
+                arena, arenaPositions, campPositions);
     }
 
     private static GameMap createFinalArenaMap() {

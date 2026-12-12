@@ -4,6 +4,7 @@ import ru.itis.game.GameMap;
 import ru.itis.game.MatchPhase;
 import ru.itis.game.MatchResult;
 import ru.itis.game.MatchState;
+import ru.itis.game.NeutralMonsterState;
 import ru.itis.game.PlayerPosition;
 import ru.itis.game.UnitType;
 
@@ -41,6 +42,7 @@ public final class MatchPanel extends JPanel {
     private static final Color LYRA_COLOR = new Color(212, 154, 252);
     private static final Color EIRA_COLOR = new Color(130, 228, 223);
     private static final Color MORGAT_COLOR = new Color(225, 91, 99);
+    private static final Color NEUTRAL_MONSTER_COLOR = new Color(233, 177, 71);
 
     private final GameMap developmentMap;
     private final GameMap arenaMap;
@@ -48,15 +50,17 @@ public final class MatchPanel extends JPanel {
     private MatchState state;
     private MatchPhase drawnPhase;
     private Map<Point, List<UnitType>> drawnCharacterGroups;
-    private int drawnCharacterDiameter;
+    private Map<Integer, Point> drawnNeutralMonsterPositions;
+    private int drawnMarkerSize;
 
     public MatchPanel(GameMap developmentMap, GameMap arenaMap, UnitType playerCharacter,
                       Consumer<PlayerPosition> moveAction, Consumer<UnitType> attackAction,
-                      Runnable circularStrikeAction) {
+                      Consumer<Integer> neutralMonsterAttackAction, Runnable circularStrikeAction) {
         if (developmentMap == null || arenaMap == null) {
             throw new IllegalArgumentException("Both match maps are required");
         }
-        if (playerCharacter == null || moveAction == null || attackAction == null || circularStrikeAction == null) {
+        if (playerCharacter == null || moveAction == null || attackAction == null
+                || neutralMonsterAttackAction == null || circularStrikeAction == null) {
             throw new IllegalArgumentException("Character and match actions are required");
         }
 
@@ -67,7 +71,7 @@ public final class MatchPanel extends JPanel {
         addMouseListener(new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent event) {
-                handleMousePress(event, playerCharacter, moveAction, attackAction);
+                handleMousePress(event, playerCharacter, moveAction, attackAction, neutralMonsterAttackAction);
             }
         });
 
@@ -90,15 +94,23 @@ public final class MatchPanel extends JPanel {
             if (!state.hasCharacter(character)) {
                 continue;
             }
-            PlayerPosition position = state.getPosition(character);
-            if (position.getRow() > nextMap.getRowCount() - 1 || position.getColumn() > nextMap.getColumnCount() - 1) {
+            if (isOutsideMap(state.getPosition(character), nextMap)) {
                 throw new IllegalArgumentException("Position is outside the map for " + character);
+            }
+        }
+        for (NeutralMonsterState monster : state.getNeutralMonsterStates()) {
+            if (isOutsideMap(monster.getPosition(), nextMap)) {
+                throw new IllegalArgumentException("Neutral monster position is outside the map");
             }
         }
 
         this.state = state;
         map = nextMap;
         repaint();
+    }
+
+    private boolean isOutsideMap(PlayerPosition position, GameMap map) {
+        return position.getRow() > map.getRowCount() - 1 || position.getColumn() > map.getColumnCount() - 1;
     }
 
     Optional<MatchPhase> getDrawnPhase() {
@@ -186,8 +198,10 @@ public final class MatchPanel extends JPanel {
                 continue;
             }
             canvas.setColor(getCharacterColor(character));
-            String label = character.getDisplayName() + " — HP " + state.getCurrentHp(character);
-            canvas.drawString(label, PADDING, y);
+            int respawnSeconds = state.getRemainingRespawnSeconds(character);
+            long hp = (long) Math.ceil(state.getCurrentHp(character));
+            String health = respawnSeconds > 0 ? "Возрождение через " + respawnSeconds + " с" : "HP " + hp;
+            canvas.drawString(character.getDisplayName() + " — " + health, PADDING, y);
             y += HEALTH_LINE_HEIGHT;
         }
     }
@@ -195,6 +209,7 @@ public final class MatchPanel extends JPanel {
     private void drawBattlefield(Graphics2D canvas) {
         drawnPhase = null;
         drawnCharacterGroups = null;
+        drawnNeutralMonsterPositions = null;
         int halfCellHeight = getHalfCellHeight();
         if (halfCellHeight <= 0) {
             return;
@@ -204,7 +219,10 @@ public final class MatchPanel extends JPanel {
         int originY = getOriginY(halfCellHeight);
         drawMap(canvas, originX, originY, halfCellHeight);
         if (state != null) {
-            drawCharacters(canvas, originX, originY, halfCellHeight);
+            int markerSize = getCharacterDiameter(halfCellHeight);
+            drawNeutralMonsters(canvas, originX, originY, halfCellHeight, markerSize);
+            drawCharacters(canvas, originX, originY, halfCellHeight, markerSize);
+            drawnMarkerSize = markerSize;
             drawnPhase = state.getPhase();
         }
     }
@@ -238,8 +256,30 @@ public final class MatchPanel extends JPanel {
         canvas.drawPolygon(xPoints, yPoints, xPoints.length);
     }
 
-    private void drawCharacters(Graphics2D canvas, int originX, int originY, int halfCellHeight) {
-        int diameter = getCharacterDiameter(halfCellHeight);
+    private void drawNeutralMonsters(Graphics2D canvas, int originX, int originY, int halfCellHeight, int size) {
+        drawnNeutralMonsterPositions = new HashMap<>();
+        List<NeutralMonsterState> monsters = state.getNeutralMonsterStates();
+        for (int index = 0; index < monsters.size(); index++) {
+            NeutralMonsterState monster = monsters.get(index);
+            double hp = monster.getCurrentHp();
+            if (hp <= 0) {
+                continue;
+            }
+
+            PlayerPosition position = monster.getPosition();
+            int left = toScreenX(position.getRow(), position.getColumn(), originX, halfCellHeight) - size / 2;
+            int top = toScreenY(position.getRow(), position.getColumn(), originY, halfCellHeight) - size / 2;
+            canvas.setColor(NEUTRAL_MONSTER_COLOR);
+            canvas.fillRect(left, top, size, size);
+            drawnNeutralMonsterPositions.put(index, new Point(left, top));
+
+            String label = "HP " + (long) Math.ceil(hp);
+            canvas.setColor(Color.WHITE);
+            canvas.drawString(label, left, top - 3);
+        }
+    }
+
+    private void drawCharacters(Graphics2D canvas, int originX, int originY, int halfCellHeight, int diameter) {
         Map<Point, List<UnitType>> groups = groupCharacters(originX, originY, halfCellHeight);
         for (Map.Entry<Point, List<UnitType>> group : groups.entrySet()) {
             if (group.getValue().size() == 1) {
@@ -252,7 +292,6 @@ public final class MatchPanel extends JPanel {
             }
         }
         drawnCharacterGroups = groups;
-        drawnCharacterDiameter = diameter;
     }
 
     private Map<Point, List<UnitType>> groupCharacters(int originX, int originY, int halfCellHeight) {
@@ -293,7 +332,7 @@ public final class MatchPanel extends JPanel {
     }
 
     private void handleMousePress(MouseEvent event, UnitType playerCharacter, Consumer<PlayerPosition> moveAction,
-                                  Consumer<UnitType> attackAction) {
+                                  Consumer<UnitType> attackAction, Consumer<Integer> neutralMonsterAttackAction) {
         int halfCellHeight = getHalfCellHeight();
         if (getDrawnPhase().isEmpty() || !isLivingCharacter(playerCharacter) || halfCellHeight <= 0) {
             return;
@@ -302,9 +341,17 @@ public final class MatchPanel extends JPanel {
         if (event.getButton() == MouseEvent.BUTTON1) {
             findMoveTarget(event.getPoint(), halfCellHeight).ifPresent(moveAction);
         } else if (event.getButton() == MouseEvent.BUTTON3) {
-            findAttackTarget(event.getPoint())
-                    .filter(target -> target != playerCharacter && isLivingCharacter(target))
-                    .ifPresent(attackAction);
+            handleAttackPress(event.getPoint(), playerCharacter, attackAction, neutralMonsterAttackAction);
+        }
+    }
+
+    private void handleAttackPress(Point click, UnitType playerCharacter, Consumer<UnitType> attackAction,
+                                   Consumer<Integer> neutralMonsterAttackAction) {
+        Optional<UnitType> character = findAttackTarget(click).filter(target -> target != playerCharacter);
+        if (character.isPresent()) {
+            character.filter(target -> isLivingCharacter(target)).ifPresent(attackAction);
+        } else {
+            findNeutralMonsterAttackTarget(click).ifPresent(neutralMonsterAttackAction);
         }
     }
 
@@ -337,13 +384,33 @@ public final class MatchPanel extends JPanel {
                 continue;
             }
             Optional<UnitType> clickedCharacter = findMarkerAt(click, group.getKey(), group.getValue(),
-                    drawnCharacterDiameter);
+                    drawnMarkerSize);
             if (clickedCharacter.isPresent()) {
                 target = clickedCharacter;
                 foundGroup = multipleCharacters;
             }
         }
         return target;
+    }
+
+    private Optional<Integer> findNeutralMonsterAttackTarget(Point click) {
+        if (drawnNeutralMonsterPositions == null || state == null) {
+            return Optional.empty();
+        }
+
+        List<NeutralMonsterState> monsters = state.getNeutralMonsterStates();
+        for (int index = monsters.size() - 1; index >= 0; index--) {
+            Point topLeft = drawnNeutralMonsterPositions.get(index);
+            if (topLeft != null && isInsideNeutralMonsterMarker(click, topLeft)) {
+                return monsters.get(index).getCurrentHp() > 0 ? Optional.of(index) : Optional.empty();
+            }
+        }
+        return Optional.empty();
+    }
+
+    private boolean isInsideNeutralMonsterMarker(Point click, Point topLeft) {
+        return click.x >= topLeft.x && click.x < topLeft.x + drawnMarkerSize
+                && click.y >= topLeft.y && click.y < topLeft.y + drawnMarkerSize;
     }
 
     private Optional<UnitType> findMarkerAt(Point click, Point center, List<UnitType> characters, int diameter) {

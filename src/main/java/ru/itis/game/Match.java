@@ -2,6 +2,7 @@ package ru.itis.game;
 
 import ru.itis.game.ability.CircularStrike;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -9,21 +10,31 @@ import java.util.Optional;
 
 public final class Match {
 
+    static final int RESPAWN_DELAY_SECONDS = 5;
+
     private static final long NANOS_PER_MILLISECOND = 1_000_000L;
     private static final long NANOS_PER_SECOND = 1_000_000_000L;
     private static final long DEVELOPMENT_DURATION_NANOS = 180 * NANOS_PER_SECOND;
-    private static final long RESPAWN_DELAY_NANOS = 5 * NANOS_PER_SECOND;
+    private static final long RESPAWN_DELAY_NANOS = RESPAWN_DELAY_SECONDS * NANOS_PER_SECOND;
     private static final long FINAL_PREPARATION_DURATION_NANOS = 15 * NANOS_PER_SECOND;
     private static final long ZONE_SHRINK_START_NANOS = 30 * NANOS_PER_SECOND;
     private static final long ZONE_SHRINK_INTERVAL_NANOS = 10 * NANOS_PER_SECOND;
     private static final long MAX_ZONE_DAMAGE_STEP_NANOS = 16 * NANOS_PER_MILLISECOND;
     private static final double ZONE_DAMAGE_FRACTION_PER_SECOND = 0.08;
+    private static final int CAMP_REWARD_MULTIPLIER = 2;
 
     private final Map<UnitType, Unit> units = new HashMap<>();
+    private final Map<UnitType, PlayerGold> goldByCharacter = new HashMap<>();
+    private final Map<UnitType, HeroProgress> progressByHero = new HashMap<>();
     private final Map<UnitType, Long> lastAttackNanos = new HashMap<>();
     private final Map<UnitType, Long> deathTimesNanos = new HashMap<>();
     private final Map<UnitType, PlayerPosition> developmentStartingPositions = new HashMap<>();
     private final Map<UnitType, PlayerPosition> arenaStartingPositions = new HashMap<>();
+    private final List<NeutralMonster> neutralMonsters;
+    private final double monsterMovementSpeedMultiplier;
+    private final int monsterAttackCooldownMillis;
+    private final int monsterGoldReward;
+    private final int monsterExperienceReward;
     private final GameMap arena;
     private final CircularStrike circularStrike;
     private final long attackIntervalNanos;
@@ -44,6 +55,12 @@ public final class Match {
     public Match(GameMap map, Map<UnitType, PlayerPosition> startPositions, UnitBalance balance,
                  BasicAttack basicAttack, int attackIntervalMillis, GameMap arena,
                  Map<UnitType, PlayerPosition> arenaStartingPositions) {
+        this(map, startPositions, balance, basicAttack, attackIntervalMillis, arena, arenaStartingPositions, List.of());
+    }
+
+    public Match(GameMap map, Map<UnitType, PlayerPosition> startPositions, UnitBalance balance,
+                 BasicAttack basicAttack, int attackIntervalMillis, GameMap arena,
+                 Map<UnitType, PlayerPosition> arenaStartingPositions, List<PlayerPosition> campPositions) {
 
         if (map == null || startPositions == null || balance == null || basicAttack == null) {
             throw new IllegalArgumentException("Map, starting positions, balance and basic attack are required");
@@ -60,6 +77,11 @@ public final class Match {
         this.arena = arena;
         circularStrike = new CircularStrike(balance.getKaelCircularStrikeDamage(), balance.getKaelCircularStrikeRadius());
         attackIntervalNanos = attackIntervalMillis * NANOS_PER_MILLISECOND;
+        monsterMovementSpeedMultiplier = balance.getNormalMonsterMovementSpeedMultiplier();
+        monsterAttackCooldownMillis = balance.getNormalMonsterAttackCooldownMillis();
+        monsterGoldReward = balance.getNormalMonsterGoldReward();
+        monsterExperienceReward = balance.getNormalMonsterExperienceReward();
+        neutralMonsters = createNeutralMonsters(map, campPositions, balance);
 
         for (UnitType character : UnitType.values()) {
             PlayerPosition start = copyStartingPosition(map, startPositions.get(character));
@@ -69,6 +91,10 @@ public final class Match {
             PlayerMovement movement = new PlayerMovement(start);
             Health health = new Health(balance.getMaxHp(character));
             units.put(character, new Unit(movement, health, basicAttack));
+            goldByCharacter.put(character, new PlayerGold());
+            if (character != UnitType.MORGAT) {
+                progressByHero.put(character, new HeroProgress(balance.getHeroExperiencePerLevel()));
+            }
         }
 
     }
@@ -123,6 +149,7 @@ public final class Match {
             enterFinalArena(arena, arenaStartingPositions, nowNanos);
         } else if (phase == MatchPhase.DEVELOPMENT) {
             respawnReadyCharacters(nowNanos);
+            advanceNeutralMonsters(stepDistance, nowNanos);
         }
         if (phase == MatchPhase.FINAL) {
             updateFinalResult();
@@ -222,9 +249,31 @@ public final class Match {
             return false;
         }
 
-        lastAttackNanos.put(attacker, System.nanoTime());
-        scheduleRespawn(target, targetUnit);
+        long nowNanos = System.nanoTime();
+        lastAttackNanos.put(attacker, nowNanos);
+        scheduleRespawn(target, targetUnit, nowNanos);
         updateFinalResult();
+        return true;
+    }
+
+    public boolean attackNeutralMonster(UnitType attacker, int monsterIndex) {
+        Unit attackerUnit = findUnit(attacker);
+        if (result != MatchResult.IN_PROGRESS || phase != MatchPhase.DEVELOPMENT
+                || monsterIndex < 0 || monsterIndex >= neutralMonsters.size()
+                || attackerUnit == null || attackerUnit.getDestination().isPresent()
+                || !hasAttackIntervalPassed(attacker)) {
+            return false;
+        }
+
+        NeutralMonster monster = neutralMonsters.get(monsterIndex);
+        if (!monster.tryReceiveAttack(attackerUnit)) {
+            return false;
+        }
+
+        lastAttackNanos.put(attacker, System.nanoTime());
+        if (monster.getCurrentHp() == 0) {
+            awardNeutralMonsterReward(attacker);
+        }
         return true;
     }
 
@@ -240,7 +289,7 @@ public final class Match {
             return false;
         }
 
-        scheduleRespawn(UnitType.MORGAT, morgat);
+        scheduleRespawn(UnitType.MORGAT, morgat, System.nanoTime());
         updateFinalResult();
         return true;
     }
@@ -251,6 +300,8 @@ public final class Match {
         }
 
         units.remove(character);
+        goldByCharacter.remove(character);
+        progressByHero.remove(character);
         lastAttackNanos.remove(character);
         deathTimesNanos.remove(character);
         updateFinalResult();
@@ -265,9 +316,87 @@ public final class Match {
         return getUnit(character).getCurrentHp();
     }
 
-    private void scheduleRespawn(UnitType character, Unit unit) {
+    public long getGold(UnitType character) {
+        getUnit(character);
+        return goldByCharacter.get(character).getGold();
+    }
+
+    public long getExperience(UnitType character) {
+        getUnit(character);
+        HeroProgress progress = progressByHero.get(character);
+        return progress == null ? 0 : progress.getExperience();
+    }
+
+    public int getRemainingRespawnSeconds(UnitType character, long nowNanos) {
+        getUnit(character);
+        Long deathTimeNanos = deathTimesNanos.get(character);
+        if (deathTimeNanos == null) {
+            return 0;
+        }
+
+        long elapsedNanos = Math.max(0, nowNanos - deathTimeNanos);
+        long remainingNanos = Math.max(1, RESPAWN_DELAY_NANOS - elapsedNanos);
+        return (int) ((remainingNanos + NANOS_PER_SECOND - 1) / NANOS_PER_SECOND);
+    }
+
+    public List<NeutralMonsterState> getNeutralMonsterStates() {
+        if (phase != MatchPhase.DEVELOPMENT || neutralMonsters.isEmpty()) {
+            return List.of();
+        }
+
+        List<NeutralMonsterState> states = new ArrayList<>();
+        for (NeutralMonster monster : neutralMonsters) {
+            states.add(new NeutralMonsterState(monster.getPosition(), monster.getCurrentHp()));
+        }
+        return List.copyOf(states);
+    }
+
+    private void awardNeutralMonsterReward(UnitType character) {
+        PlayerGold gold = goldByCharacter.get(character);
+        HeroProgress progress = progressByHero.get(character);
+        for (int reward = 0; reward < CAMP_REWARD_MULTIPLIER; reward++) {
+            gold.addGold(monsterGoldReward);
+            if (progress != null) {
+                progress.addExperience(monsterExperienceReward);
+            }
+        }
+    }
+
+    private List<NeutralMonster> createNeutralMonsters(GameMap map, List<PlayerPosition> campPositions,
+                                                      UnitBalance balance) {
+        if (campPositions == null) {
+            throw new IllegalArgumentException("Camp positions are required");
+        }
+
+        List<NeutralMonster> monsters = new ArrayList<>();
+        BasicAttack attack = new BasicAttack(balance.getNormalMonsterAttackDamage(), balance.getNormalMonsterAttackRange());
+        for (PlayerPosition camp : campPositions) {
+            PlayerPosition start = copyStartingPosition(map, camp);
+            Unit unit = new Unit(new PlayerMovement(start), new Health(balance.getNormalMonsterMaxHp()), attack);
+            monsters.add(new NeutralMonster(unit, pathFinder, balance.getNormalMonsterDetectionRange(),
+                    balance.getNormalMonsterMaxDistanceFromCamp()));
+        }
+        return monsters;
+    }
+
+    private void advanceNeutralMonsters(double stepDistance, long nowNanos) {
+        if (neutralMonsters.isEmpty()) {
+            return;
+        }
+
+        List<Unit> targets = new ArrayList<>(units.values());
+        double monsterStep = stepDistance * monsterMovementSpeedMultiplier;
+        for (NeutralMonster monster : neutralMonsters) {
+            monster.updateMovementAndAttack(targets, monsterStep, monsterAttackCooldownMillis);
+        }
+        for (Map.Entry<UnitType, Unit> entry : units.entrySet()) {
+            scheduleRespawn(entry.getKey(), entry.getValue(), nowNanos);
+        }
+    }
+
+    private void scheduleRespawn(UnitType character, Unit unit, long nowNanos) {
         if (phase == MatchPhase.DEVELOPMENT && !unit.isAlive()) {
-            deathTimesNanos.put(character, System.nanoTime());
+            deathTimesNanos.putIfAbsent(character, nowNanos);
         }
     }
 
@@ -391,7 +520,7 @@ public final class Match {
     private PlayerPosition copyStartingPosition(GameMap map, PlayerPosition position) {
 
         if (position == null) {
-            throw new IllegalArgumentException("A starting position is required for every character");
+            throw new IllegalArgumentException("A starting position is required");
         }
 
         double row = position.getRow();

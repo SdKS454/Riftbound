@@ -87,6 +87,21 @@ public class NeutralMonster {
         return update(candidates, stepDistance, attackCooldownMillis * NANOS_PER_MILLISECOND);
     }
 
+    PlayerPosition getPosition() {
+        return unit.getPosition();
+    }
+
+    double getCurrentHp() {
+        return unit.getCurrentHp();
+    }
+
+    boolean tryReceiveAttack(Unit attacker) {
+        if (attacker == null) {
+            throw new IllegalArgumentException("The attacker is required");
+        }
+        return attacker.tryAttack(unit);
+    }
+
     private boolean update(List<Unit> candidates, double stepDistance, long attackCooldownNanos) {
 
         if (!Double.isFinite(stepDistance) || stepDistance < 0) {

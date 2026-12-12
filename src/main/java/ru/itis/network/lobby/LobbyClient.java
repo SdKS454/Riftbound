@@ -55,6 +55,10 @@ public final class LobbyClient implements Closeable {
         sendMessage(matchMessages.createAttackRequest(target, phase));
     }
 
+    public void sendNeutralMonsterAttackRequest(int monsterIndex, MatchPhase phase) throws IOException {
+        sendMessage(matchMessages.createNeutralMonsterAttackRequest(monsterIndex, phase));
+    }
+
     public void sendCircularStrikeRequest(MatchPhase phase) throws IOException {
         sendMessage(matchMessages.createCircularStrikeRequest(phase));
     }

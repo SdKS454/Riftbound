@@ -58,6 +58,10 @@ final class MatchSession {
         }
 
         if (type == MessageType.ATTACK_REQUEST) {
+            Optional<Integer> monsterIndex = messages.readNeutralMonsterIndex(request);
+            if (monsterIndex.isPresent()) {
+                return match.attackNeutralMonster(character, monsterIndex.get());
+            }
             return match.attack(character, messages.readAttackTarget(request));
         }
 
@@ -86,14 +90,18 @@ final class MatchSession {
 
         Map<UnitType, PlayerPosition> positions = new HashMap<>();
         Map<UnitType, Double> currentHp = new HashMap<>();
+        Map<UnitType, Integer> remainingRespawnSeconds = new HashMap<>();
+        long nowNanos = System.nanoTime();
 
         for (UnitType character : characters.values()) {
             positions.put(character, match.getPosition(character));
             currentHp.put(character, match.getCurrentHp(character));
+            remainingRespawnSeconds.put(character, match.getRemainingRespawnSeconds(character, nowNanos));
         }
 
-        return messages.createMatchState(new MatchState(positions, currentHp,
-                match.getPhase(), match.getRemainingPhaseSeconds(), match.getSafeZoneInset(), match.getResult()));
+        return messages.createMatchState(new MatchState(positions, currentHp, remainingRespawnSeconds,
+                match.getNeutralMonsterStates(), match.getPhase(), match.getRemainingPhaseSeconds(),
+                match.getSafeZoneInset(), match.getResult()));
     }
 
     private Optional<String> findPlayerName(String playerName) {

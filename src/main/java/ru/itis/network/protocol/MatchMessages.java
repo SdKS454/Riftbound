@@ -4,15 +4,20 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import ru.itis.game.MatchPhase;
 import ru.itis.game.MatchResult;
 import ru.itis.game.MatchState;
+import ru.itis.game.NeutralMonsterState;
 import ru.itis.game.PlayerPosition;
 import ru.itis.game.UnitType;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 public final class MatchMessages {
 
@@ -46,6 +51,16 @@ public final class MatchMessages {
 
     }
 
+    public Message createNeutralMonsterAttackRequest(int monsterIndex, MatchPhase phase) {
+        if (monsterIndex < 0) {
+            throw new IllegalArgumentException("Neutral monster index must be non-negative");
+        }
+
+        ObjectNode body = createRequestBody(phase);
+        body.put("monsterIndex", monsterIndex);
+        return new Message(MessageType.ATTACK_REQUEST, body.toString());
+    }
+
     public Message createCircularStrikeRequest(MatchPhase phase) {
         return new Message(MessageType.CIRCULAR_STRIKE_REQUEST, createRequestBody(phase).toString());
     }
@@ -72,8 +87,13 @@ public final class MatchMessages {
             characterState.put("row", position.getRow());
             characterState.put("column", position.getColumn());
             characterState.put("hp", state.getCurrentHp(character));
+            int respawnSeconds = state.getRemainingRespawnSeconds(character);
+            if (respawnSeconds > 0) {
+                characterState.put("respawnSeconds", respawnSeconds);
+            }
         }
 
+        writeNeutralMonsterStates(body, state.getNeutralMonsterStates());
         return new Message(MessageType.MATCH_STATE, body.toString());
 
     }
@@ -91,7 +111,7 @@ public final class MatchMessages {
 
     public UnitType readAttackTarget(Message message) {
 
-        JsonNode target = readBody(message, MessageType.ATTACK_REQUEST).path("target");
+        JsonNode target = readAttackBody(message).path("target");
 
         if (!target.isTextual()) {
             throw new IllegalArgumentException("Attack target must be a character name");
@@ -106,6 +126,14 @@ public final class MatchMessages {
 
         throw new IllegalArgumentException("Unknown attack target " + code);
 
+    }
+
+    public Optional<Integer> readNeutralMonsterIndex(Message message) {
+        JsonNode monsterIndex = readAttackBody(message).get("monsterIndex");
+        if (monsterIndex == null) {
+            return Optional.empty();
+        }
+        return Optional.of(readNonNegativeInt(monsterIndex, "monsterIndex"));
     }
 
     public MatchPhase readRequestPhase(Message message) {
@@ -139,6 +167,7 @@ public final class MatchMessages {
 
         Map<UnitType, PlayerPosition> positions = new HashMap<>();
         Map<UnitType, Double> currentHp = new HashMap<>();
+        Map<UnitType, Integer> remainingRespawnSeconds = new HashMap<>();
 
         for (UnitType character : UnitType.values()) {
             JsonNode characterState = characters.get(character.name());
@@ -155,12 +184,53 @@ public final class MatchMessages {
 
             positions.put(character, new PlayerPosition(row, column));
             currentHp.put(character, readNumber(characterState.path("hp"), "hp"));
+            JsonNode respawnSeconds = characterState.get("respawnSeconds");
+            remainingRespawnSeconds.put(character,
+                    respawnSeconds == null ? 0 : readNonNegativeInt(respawnSeconds, "respawnSeconds"));
         }
         if (positions.size() != characters.size()) {
             throw new IllegalArgumentException("Match state contains an unknown character");
         }
 
-        return new MatchState(positions, currentHp, phase, remainingPhaseSeconds, safeZoneInset, result);
+        List<NeutralMonsterState> neutralMonsterStates = readNeutralMonsterStates(body.get("neutralMonsters"));
+        return new MatchState(positions, currentHp, remainingRespawnSeconds, neutralMonsterStates,
+                phase, remainingPhaseSeconds, safeZoneInset, result);
+    }
+
+    private void writeNeutralMonsterStates(ObjectNode body, List<NeutralMonsterState> states) {
+        if (states.isEmpty()) {
+            return;
+        }
+
+        ArrayNode monsters = body.putArray("neutralMonsters");
+        for (NeutralMonsterState state : states) {
+            PlayerPosition position = state.getPosition();
+            ObjectNode monster = monsters.addObject();
+            monster.put("row", position.getRow());
+            monster.put("column", position.getColumn());
+            monster.put("hp", state.getCurrentHp());
+        }
+    }
+
+    private List<NeutralMonsterState> readNeutralMonsterStates(JsonNode monsters) {
+        if (monsters == null) {
+            return List.of();
+        }
+        if (!monsters.isArray()) {
+            throw new IllegalArgumentException("Expected an array with neutral monster states");
+        }
+
+        List<NeutralMonsterState> states = new ArrayList<>();
+        for (JsonNode monster : monsters) {
+            if (!monster.isObject()) {
+                throw new IllegalArgumentException("Expected an object with a neutral monster state");
+            }
+            double row = readNumber(monster.path("row"), "row");
+            double column = readNumber(monster.path("column"), "column");
+            double hp = readNumber(monster.path("hp"), "hp");
+            states.add(new NeutralMonsterState(new PlayerPosition(row, column), hp));
+        }
+        return states;
     }
 
     private MatchPhase readMatchPhase(JsonNode node) {
@@ -192,6 +262,14 @@ public final class MatchMessages {
 
         ObjectNode body = mapper.createObjectNode();
         body.put("phase", phase.name());
+        return body;
+    }
+
+    private JsonNode readAttackBody(Message message) {
+        JsonNode body = readBody(message, MessageType.ATTACK_REQUEST);
+        if (body.get("target") != null && body.get("monsterIndex") != null) {
+            throw new IllegalArgumentException("An attack request must contain only one target");
+        }
         return body;
     }
 

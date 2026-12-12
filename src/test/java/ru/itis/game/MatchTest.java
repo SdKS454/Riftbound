@@ -3,6 +3,7 @@ package ru.itis.game;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -14,6 +15,7 @@ class MatchTest {
     private static final double ATTACK_DAMAGE = 25.0;
     private static final double HP_DELTA = 0.000001;
     private static final long NANOS_PER_MILLISECOND = 1_000_000L;
+    private static final long DEVELOPMENT_END_MILLIS = 180_000L;
     private static final long FINAL_START_MILLIS = 195_000L;
 
     @Test
@@ -61,6 +63,64 @@ class MatchTest {
         assertFalse(match.attack(UnitType.LYRA, UnitType.MORGAT));
 
         assertEquals(bossHp - 2 * ATTACK_DAMAGE, match.getCurrentHp(UnitType.MORGAT));
+    }
+
+    @Test
+    void neutralMonstersAttackOnlyDuringDevelopment() {
+        GameMap map = new GameMap(new boolean[][]{
+                {true, true, true, true, true, true},
+                {true, true, true, true, true, true}
+        });
+        Map<UnitType, PlayerPosition> startPositions = Map.of(
+                UnitType.KAEL, new PlayerPosition(0, 0), UnitType.LYRA, new PlayerPosition(0, 1),
+                UnitType.EIRA, new PlayerPosition(1, 0), UnitType.MORGAT, new PlayerPosition(1, 1));
+        PlayerPosition distantCamp = new PlayerPosition(0, 5);
+        Map<UnitType, PlayerPosition> arenaPositions = new HashMap<>(startPositions);
+        arenaPositions.put(UnitType.KAEL, distantCamp);
+        UnitBalance balance = new UnitBalance();
+        Match match = new Match(map, startPositions, balance, new BasicAttack(ATTACK_DAMAGE, 1), Integer.MAX_VALUE,
+                map, arenaPositions, List.of(startPositions.get(UnitType.KAEL), distantCamp));
+
+        double fullHp = match.getCurrentHp(UnitType.KAEL);
+        match.advanceTick(0, 0);
+        assertEquals(fullHp - balance.getNormalMonsterAttackDamage(), match.getCurrentHp(UnitType.KAEL), HP_DELTA);
+
+        match.advanceTick(0, DEVELOPMENT_END_MILLIS * NANOS_PER_MILLISECOND);
+        assertEquals(MatchPhase.FINAL_PREPARATION, match.getPhase());
+        assertEquals(fullHp, match.getCurrentHp(UnitType.KAEL));
+
+        match.advanceTick(0, (DEVELOPMENT_END_MILLIS + 1) * NANOS_PER_MILLISECOND);
+        assertEquals(fullHp, match.getCurrentHp(UnitType.KAEL));
+
+        advanceFinalTick(match, 0, 0);
+        assertEquals(MatchPhase.FINAL, match.getPhase());
+        assertEquals(fullHp, match.getCurrentHp(UnitType.KAEL));
+    }
+
+    @Test
+    void campRewardGoesToCharacterWhoLandsFinalHit() {
+        Match match = createMatch(new BasicAttack(50, 1),
+                List.of(new PlayerPosition(0, 1), new PlayerPosition(0, 2)));
+
+        assertTrue(match.attackNeutralMonster(UnitType.KAEL, 0));
+        assertEquals(0L, match.getGold(UnitType.KAEL));
+        assertEquals(0L, match.getExperience(UnitType.KAEL));
+
+        assertTrue(match.attackNeutralMonster(UnitType.LYRA, 0));
+        assertEquals(100L, match.getGold(UnitType.LYRA));
+        assertEquals(200L, match.getExperience(UnitType.LYRA));
+        assertEquals(0L, match.getGold(UnitType.KAEL));
+        assertEquals(0L, match.getExperience(UnitType.KAEL));
+
+        assertFalse(match.attackNeutralMonster(UnitType.MORGAT, 0));
+        assertEquals(0L, match.getGold(UnitType.MORGAT));
+
+        assertTrue(match.attackNeutralMonster(UnitType.EIRA, 1));
+        assertTrue(match.attackNeutralMonster(UnitType.MORGAT, 1));
+        assertEquals(100L, match.getGold(UnitType.MORGAT));
+        assertEquals(0L, match.getExperience(UnitType.MORGAT));
+        assertEquals(0L, match.getGold(UnitType.EIRA));
+        assertEquals(0L, match.getExperience(UnitType.EIRA));
     }
 
     @Test
@@ -123,13 +183,17 @@ class MatchTest {
 
         Match match = new Match(map, startPositions, new UnitBalance(), new BasicAttack(ATTACK_DAMAGE, 1), Integer.MAX_VALUE);
         match.advanceTick(0, 0);
-        match.advanceTick(0, 180_000 * NANOS_PER_MILLISECOND);
+        match.advanceTick(0, DEVELOPMENT_END_MILLIS * NANOS_PER_MILLISECOND);
         advanceFinalTick(match, 0, 0);
         assertEquals(MatchPhase.FINAL, match.getPhase());
         return match;
     }
 
     private Match createMatch() {
+        return createMatch(new BasicAttack(ATTACK_DAMAGE, 1), List.of());
+    }
+
+    private Match createMatch(BasicAttack attack, List<PlayerPosition> campPositions) {
         GameMap map = new GameMap(new boolean[][]{
                 {true, true, true},
                 {true, true, true}
@@ -140,6 +204,7 @@ class MatchTest {
         startPositions.put(UnitType.EIRA, new PlayerPosition(1, 2));
         startPositions.put(UnitType.MORGAT, new PlayerPosition(0, 1));
 
-        return new Match(map, startPositions, new UnitBalance(), new BasicAttack(ATTACK_DAMAGE, 1), Integer.MAX_VALUE);
+        return new Match(map, startPositions, new UnitBalance(), attack, Integer.MAX_VALUE,
+                map, startPositions, campPositions);
     }
 }
