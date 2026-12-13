@@ -1,11 +1,6 @@
 package ru.itis.ui;
 
-import ru.itis.game.GameMap;
-import ru.itis.game.Match;
-import ru.itis.game.MatchPhase;
-import ru.itis.game.MatchState;
-import ru.itis.game.PlayerPosition;
-import ru.itis.game.UnitType;
+import ru.itis.game.*;
 import ru.itis.network.lobby.LobbyClient;
 import ru.itis.network.lobby.LobbyServer;
 import ru.itis.network.protocol.LobbyMessages;
@@ -13,12 +8,8 @@ import ru.itis.network.protocol.MatchMessages;
 import ru.itis.network.protocol.Message;
 import ru.itis.network.protocol.MessageType;
 
-import javax.swing.JButton;
-import javax.swing.JFrame;
-import javax.swing.JPanel;
-import javax.swing.SwingUtilities;
-import javax.swing.Timer;
-import java.awt.BorderLayout;
+import javax.swing.*;
+import java.awt.*;
 import java.io.Closeable;
 import java.io.EOFException;
 import java.io.IOException;
@@ -45,6 +36,7 @@ public final class LobbyController {
     private final GameMap matchMap;
     private final GameMap arenaMap;
     private final Supplier<Match> createMatch;
+    private final GameAudio audio;
     private final Consumer<String> showMainMenu;
     private final LobbyMessages messages = new LobbyMessages();
     private final MatchMessages matchMessages = new MatchMessages();
@@ -62,16 +54,18 @@ public final class LobbyController {
     private boolean startingMatch;
 
     public LobbyController(JFrame frame, GameMap matchMap, GameMap arenaMap, Supplier<Match> createMatch,
-                           Consumer<String> showMainMenu) {
+                           GameAudio audio, Consumer<String> showMainMenu) {
 
-        if (frame == null || matchMap == null || arenaMap == null || createMatch == null || showMainMenu == null) {
-            throw new IllegalArgumentException("Frame, maps, match supplier and main menu action are required");
+        if (frame == null || matchMap == null || arenaMap == null || createMatch == null
+                || audio == null || showMainMenu == null) {
+            throw new IllegalArgumentException("Frame, maps, match supplier, audio and main menu action are required");
         }
 
         this.frame = frame;
         this.matchMap = matchMap;
         this.arenaMap = arenaMap;
         this.createMatch = createMatch;
+        this.audio = audio;
         this.showMainMenu = showMainMenu;
     }
 
@@ -104,7 +98,7 @@ public final class LobbyController {
         Runnable cancelSelectionAction = () -> requestCharacterSelection(null);
         activePanel = host
                 ? new LobbyPanel(this::leaveLobby, this::requestCharacterSelection, cancelSelectionAction,
-                        this::requestMatchStart)
+                this::requestMatchStart)
                 : new LobbyPanel(this::leaveLobby, this::requestCharacterSelection, cancelSelectionAction);
         displayedLobbyState = null;
         playerName = name == null ? "" : name.trim();
@@ -212,7 +206,7 @@ public final class LobbyController {
     }
 
     private void processGuestMessage(LobbyPanel panel, Message message) {
-        MessageType type = message.getType();
+        MessageType type = message.type();
         if (type == MessageType.CHARACTER_SELECTION_REJECTED) {
             String reason = messages.readCharacterSelectionRejection(message);
             SwingUtilities.invokeLater(() -> showSelectionMessage(panel, reason));
@@ -254,7 +248,7 @@ public final class LobbyController {
         }
 
         UnitType selectedCharacter = characters.get(playerName);
-        if (displayedLobbyState == null || !state.getJson().equals(displayedLobbyState.getJson())) {
+        if (displayedLobbyState == null || !state.json().equals(displayedLobbyState.json())) {
             panel.setPlayers(players, characters);
             panel.setCancelSelectionEnabled(selectedCharacter != null);
         }
@@ -280,13 +274,24 @@ public final class LobbyController {
         activeMatchPanel = new MatchPanel(matchMap, arenaMap, character,
                 target -> requestMove(panel, target), target -> requestAttack(panel, target),
                 index -> requestNeutralMonsterAttack(panel, index),
-                () -> requestCircularStrike(panel));
+                () -> requestAbility(panel, character));
+        if (character == UnitType.EIRA) {
+            activeMatchPanel.bindIceSeal(() -> requestIceSeal(panel, null), index -> requestIceSeal(panel, index));
+        } else if (character == UnitType.LYRA) {
+            activeMatchPanel.bindShadowStep(target -> requestShadowStep(panel, target));
+        } else if (character == UnitType.MORGAT) {
+            activeMatchPanel.bindTyrantStride(() -> requestTyrantStride(panel));
+        }
+        activeMatchPanel.addUpgradeButtons(
+                () -> requestBuyUpgrade(panel, MatchMessages.HEALTH_UPGRADE),
+                () -> requestBuyUpgrade(panel, MatchMessages.DAMAGE_UPGRADE));
         JButton leaveButton = new JButton("Выйти из матча");
         leaveButton.addActionListener(event -> leaveLobby());
 
         JPanel matchView = new JPanel(new BorderLayout());
         matchView.add(activeMatchPanel, BorderLayout.CENTER);
         matchView.add(leaveButton, BorderLayout.SOUTH);
+        audio.startMatch(character);
         frame.setTitle("Riftbound — матч — " + character.getDisplayName());
         frame.setContentPane(matchView);
         frame.revalidate();
@@ -304,6 +309,7 @@ public final class LobbyController {
 
         try {
             activeMatchPanel.setMatchState(state);
+            audio.updateMatch(state);
         } catch (IllegalArgumentException exception) {
             handleConnectionError(panel, exception.getMessage());
         }
@@ -315,14 +321,12 @@ public final class LobbyController {
             return;
         }
 
-        int row = (int) target.getRow();
-        int column = (int) target.getColumn();
-        if (connection instanceof LobbyServer) {
-            LobbyServer server = (LobbyServer) connection;
+        int row = (int) target.row();
+        int column = (int) target.column();
+        if (connection instanceof LobbyServer server) {
             requestSender.execute(() -> server.submitHostMatchRequest(
                     matchMessages.createMoveRequest(row, column, phase)));
-        } else if (connection instanceof LobbyClient) {
-            LobbyClient client = (LobbyClient) connection;
+        } else if (connection instanceof LobbyClient client) {
             requestSender.execute(() -> sendGuestMove(panel, client, row, column, phase));
         }
     }
@@ -333,12 +337,10 @@ public final class LobbyController {
             return;
         }
 
-        if (connection instanceof LobbyServer) {
-            LobbyServer server = (LobbyServer) connection;
+        if (connection instanceof LobbyServer server) {
             requestSender.execute(() -> server.submitHostMatchRequest(
                     matchMessages.createAttackRequest(target, phase)));
-        } else if (connection instanceof LobbyClient) {
-            LobbyClient client = (LobbyClient) connection;
+        } else if (connection instanceof LobbyClient client) {
             requestSender.execute(() -> sendGuestAttack(panel, client, target, phase));
         }
     }
@@ -349,12 +351,10 @@ public final class LobbyController {
             return;
         }
 
-        if (connection instanceof LobbyServer) {
-            LobbyServer server = (LobbyServer) connection;
+        if (connection instanceof LobbyServer server) {
             requestSender.execute(() -> server.submitHostMatchRequest(
                     matchMessages.createNeutralMonsterAttackRequest(monsterIndex, phase)));
-        } else if (connection instanceof LobbyClient) {
-            LobbyClient client = (LobbyClient) connection;
+        } else if (connection instanceof LobbyClient client) {
             requestSender.execute(() -> sendGuestNeutralMonsterAttack(panel, client, monsterIndex, phase));
         }
     }
@@ -391,25 +391,118 @@ public final class LobbyController {
         }
     }
 
-    private void requestCircularStrike(LobbyPanel panel) {
+    private void requestAbility(LobbyPanel panel, UnitType character) {
+        MatchPhase phase = findRequestPhase(panel).orElse(null);
+        if (phase == null || (character != UnitType.KAEL && character != UnitType.MORGAT)) {
+            return;
+        }
+
+        boolean crushingBlow = character == UnitType.MORGAT;
+        if (connection instanceof LobbyServer server) {
+            requestSender.execute(() -> server.submitHostMatchRequest(
+                    crushingBlow ? matchMessages.createCrushingBlowRequest(phase)
+                            : matchMessages.createCircularStrikeRequest(phase)));
+        } else if (connection instanceof LobbyClient client) {
+            requestSender.execute(() -> sendGuestAbility(panel, client, phase, crushingBlow));
+        }
+    }
+
+    private void sendGuestAbility(LobbyPanel panel, LobbyClient client, MatchPhase phase, boolean crushingBlow) {
+        try {
+            if (crushingBlow) {
+                client.sendCrushingBlowRequest(phase);
+            } else {
+                client.sendCircularStrikeRequest(phase);
+            }
+        } catch (IOException exception) {
+            showConnectionError(panel, exception);
+        }
+    }
+
+    private void requestIceSeal(LobbyPanel panel, Integer monsterIndex) {
+        MatchPhase phase = findRequestPhase(panel).orElse(null);
+        if (phase == null || (monsterIndex != null && phase != MatchPhase.DEVELOPMENT)) {
+            return;
+        }
+
+        if (connection instanceof LobbyServer server) {
+            requestSender.execute(() -> server.submitHostMatchRequest(
+                    matchMessages.createIceSealRequest(monsterIndex, phase)));
+        } else if (connection instanceof LobbyClient client) {
+            requestSender.execute(() -> sendGuestIceSeal(panel, client, monsterIndex, phase));
+        }
+    }
+
+    private void sendGuestIceSeal(LobbyPanel panel, LobbyClient client, Integer monsterIndex, MatchPhase phase) {
+        try {
+            client.sendIceSealRequest(monsterIndex, phase);
+        } catch (IOException exception) {
+            showConnectionError(panel, exception);
+        }
+    }
+
+    private void requestShadowStep(LobbyPanel panel, PlayerPosition target) {
         MatchPhase phase = findRequestPhase(panel).orElse(null);
         if (phase == null) {
             return;
         }
 
-        if (connection instanceof LobbyServer) {
-            LobbyServer server = (LobbyServer) connection;
+        int row = (int) target.row();
+        int column = (int) target.column();
+        if (connection instanceof LobbyServer server) {
             requestSender.execute(() -> server.submitHostMatchRequest(
-                    matchMessages.createCircularStrikeRequest(phase)));
-        } else if (connection instanceof LobbyClient) {
-            LobbyClient client = (LobbyClient) connection;
-            requestSender.execute(() -> sendGuestCircularStrike(panel, client, phase));
+                    matchMessages.createShadowStepRequest(row, column, phase)));
+        } else if (connection instanceof LobbyClient client) {
+            requestSender.execute(() -> sendGuestShadowStep(panel, client, row, column, phase));
         }
     }
 
-    private void sendGuestCircularStrike(LobbyPanel panel, LobbyClient client, MatchPhase phase) {
+    private void sendGuestShadowStep(LobbyPanel panel, LobbyClient client, int row, int column, MatchPhase phase) {
         try {
-            client.sendCircularStrikeRequest(phase);
+            client.sendShadowStepRequest(row, column, phase);
+        } catch (IOException exception) {
+            showConnectionError(panel, exception);
+        }
+    }
+
+    private void requestTyrantStride(LobbyPanel panel) {
+        MatchPhase phase = findRequestPhase(panel).orElse(null);
+        if (phase == null) {
+            return;
+        }
+
+        if (connection instanceof LobbyServer server) {
+            requestSender.execute(() -> server.submitHostMatchRequest(matchMessages.createTyrantStrideRequest(phase)));
+        } else if (connection instanceof LobbyClient client) {
+            requestSender.execute(() -> sendGuestTyrantStride(panel, client, phase));
+        }
+    }
+
+    private void sendGuestTyrantStride(LobbyPanel panel, LobbyClient client, MatchPhase phase) {
+        try {
+            client.sendTyrantStrideRequest(phase);
+        } catch (IOException exception) {
+            showConnectionError(panel, exception);
+        }
+    }
+
+    private void requestBuyUpgrade(LobbyPanel panel, String upgrade) {
+        MatchPhase phase = findRequestPhase(panel).orElse(null);
+        if (phase != MatchPhase.DEVELOPMENT) {
+            return;
+        }
+
+        if (connection instanceof LobbyServer server) {
+            requestSender.execute(() -> server.submitHostMatchRequest(
+                    matchMessages.createBuyUpgradeRequest(upgrade, phase)));
+        } else if (connection instanceof LobbyClient client) {
+            requestSender.execute(() -> sendGuestBuyUpgrade(panel, client, upgrade, phase));
+        }
+    }
+
+    private void sendGuestBuyUpgrade(LobbyPanel panel, LobbyClient client, String upgrade, MatchPhase phase) {
+        try {
+            client.sendBuyUpgradeRequest(upgrade, phase);
         } catch (IOException exception) {
             showConnectionError(panel, exception);
         }
@@ -418,12 +511,11 @@ public final class LobbyController {
     private void requestMatchStart() {
         LobbyPanel panel = activePanel;
         if (panel == null || leavingLobby || startingMatch || activeMatchPanel != null
-                || !(connection instanceof LobbyServer)) {
+                || !(connection instanceof LobbyServer server)) {
             return;
         }
 
         startingMatch = true;
-        LobbyServer server = (LobbyServer) connection;
         new Thread(() -> startHostMatch(panel, server), "match-start").start();
     }
 
@@ -452,8 +544,7 @@ public final class LobbyController {
 
         lastRequestedCharacter = character;
         panel.setSelectionMessage(null);
-        if (connection instanceof LobbyServer) {
-            LobbyServer server = (LobbyServer) connection;
+        if (connection instanceof LobbyServer server) {
             long selectionNumber = ++hostSelectionNumber;
             if (character == null) {
                 server.cancelHostCharacterSelection();
@@ -464,8 +555,7 @@ public final class LobbyController {
                     }
                 }));
             }
-        } else if (connection instanceof LobbyClient) {
-            LobbyClient client = (LobbyClient) connection;
+        } else if (connection instanceof LobbyClient client) {
             requestSender.execute(() -> sendGuestCharacterRequest(panel, client, character));
         }
     }
@@ -508,6 +598,7 @@ public final class LobbyController {
     }
 
     private void leaveLobby() {
+        audio.playClick();
         leaveLobby(null);
     }
 
@@ -560,6 +651,7 @@ public final class LobbyController {
         connection = null;
         startingMatch = false;
         leavingLobby = false;
+        audio.showMenu();
         showMainMenu.accept(message);
     }
 

@@ -29,8 +29,8 @@ public class PathFinder {
             throw new IllegalArgumentException("The starting position is required");
         }
 
-        long roundedRow = Math.round(position.getRow());
-        long roundedColumn = Math.round(position.getColumn());
+        long roundedRow = Math.round(position.row());
+        long roundedColumn = Math.round(position.column());
         if (roundedRow < 0 || roundedRow >= map.getRowCount()
                 || roundedColumn < 0 || roundedColumn >= map.getColumnCount()) {
             return new ArrayList<>();
@@ -48,7 +48,7 @@ public class PathFinder {
             return path;
         }
 
-        if (position.getRow() != startRow || position.getColumn() != startColumn) {
+        if (position.row() != startRow || position.column() != startColumn) {
             path.add(0, new PlayerPosition(startRow, startColumn));
         }
 
@@ -73,7 +73,7 @@ public class PathFinder {
 
             PlayerPosition current = queue.removeFirst();
 
-            if (current.getRow() == targetRow && current.getColumn() == targetColumn) {
+            if (current.row() == targetRow && current.column() == targetColumn) {
                 return buildPath(previous, start, current);
             }
 
@@ -88,8 +88,8 @@ public class PathFinder {
     private void addUnvisitedNeighbors(PlayerPosition current, PlayerPosition[][] previous,
                                        Deque<PlayerPosition> queue) {
 
-        int row = (int) current.getRow();
-        int column = (int) current.getColumn();
+        int row = (int) current.row();
+        int column = (int) current.column();
 
         for (int[] offset : NEIGHBOR_OFFSETS) {
 
@@ -116,7 +116,7 @@ public class PathFinder {
 
         while (current != start) {
             path.addFirst(current);
-            current = previous[(int) current.getRow()][(int) current.getColumn()];
+            current = previous[(int) current.row()][(int) current.column()];
         }
 
         return new ArrayList<>(path);

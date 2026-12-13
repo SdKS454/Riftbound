@@ -1,9 +1,6 @@
 package ru.itis.network.lobby;
 
-import ru.itis.game.Match;
-import ru.itis.game.MatchState;
-import ru.itis.game.PlayerPosition;
-import ru.itis.game.UnitType;
+import ru.itis.game.*;
 import ru.itis.network.protocol.MatchMessages;
 import ru.itis.network.protocol.Message;
 import ru.itis.network.protocol.MessageType;
@@ -50,11 +47,11 @@ final class MatchSession {
         }
 
         UnitType character = characters.get(name);
-        MessageType type = request.getType();
+        MessageType type = request.type();
 
         if (type == MessageType.MOVE_REQUEST) {
             PlayerPosition target = messages.readMoveTarget(request);
-            return match.move(character, (int) target.getRow(), (int) target.getColumn());
+            return match.move(character, (int) target.row(), (int) target.column());
         }
 
         if (type == MessageType.ATTACK_REQUEST) {
@@ -67,6 +64,35 @@ final class MatchSession {
 
         if (type == MessageType.CIRCULAR_STRIKE_REQUEST) {
             return match.useCircularStrike(character);
+        }
+
+        if (type == MessageType.CRUSHING_BLOW_REQUEST) {
+            return match.useCrushingBlow(character);
+        }
+
+        if (type == MessageType.TYRANT_STRIDE_REQUEST) {
+            return match.useTyrantStride(character);
+        }
+
+        if (type == MessageType.ICE_SEAL_REQUEST) {
+            Optional<Integer> monsterIndex = messages.readIceSealMonsterIndex(request);
+            if (monsterIndex.isPresent()) {
+                return match.useIceSealOnMonster(character, monsterIndex.get());
+            }
+            return match.useIceSeal(character);
+        }
+
+        if (type == MessageType.SHADOW_STEP_REQUEST) {
+            PlayerPosition target = messages.readShadowStepTarget(request);
+            return match.useShadowStep(character, (int) target.row(), (int) target.column());
+        }
+
+        if (type == MessageType.BUY_UPGRADE_REQUEST) {
+            String upgrade = messages.readBuyUpgrade(request);
+            if (MatchMessages.HEALTH_UPGRADE.equals(upgrade)) {
+                return match.buyHealthUpgrade(character);
+            }
+            return match.buyDamageUpgrade(character);
         }
 
         throw new IllegalArgumentException("Unexpected match request type " + type);
@@ -91,17 +117,34 @@ final class MatchSession {
         Map<UnitType, PlayerPosition> positions = new HashMap<>();
         Map<UnitType, Double> currentHp = new HashMap<>();
         Map<UnitType, Integer> remainingRespawnSeconds = new HashMap<>();
+        Map<UnitType, Integer> remainingAbilityCooldownSeconds = new HashMap<>();
+        Map<UnitType, Integer> mana = new HashMap<>();
+        Map<UnitType, PlayerProgressState> playerProgress = new HashMap<>();
         long nowNanos = System.nanoTime();
 
         for (UnitType character : characters.values()) {
             positions.put(character, match.getPosition(character));
             currentHp.put(character, match.getCurrentHp(character));
+            mana.put(character, match.getMana(character));
             remainingRespawnSeconds.put(character, match.getRemainingRespawnSeconds(character, nowNanos));
+            if (character == UnitType.KAEL) {
+                remainingAbilityCooldownSeconds.put(character, match.getRemainingCircularStrikeCooldownSeconds(nowNanos));
+            } else if (character == UnitType.MORGAT) {
+                remainingAbilityCooldownSeconds.put(character, match.getRemainingCrushingBlowCooldownSeconds(nowNanos));
+            } else if (character == UnitType.EIRA) {
+                remainingAbilityCooldownSeconds.put(character, match.getRemainingIceSealCooldownSeconds(nowNanos));
+            } else if (character == UnitType.LYRA) {
+                remainingAbilityCooldownSeconds.put(character, match.getRemainingShadowStepCooldownSeconds(nowNanos));
+            }
+            playerProgress.put(character, new PlayerProgressState(match.getGold(character), match.getExperience(character)));
         }
 
         return messages.createMatchState(new MatchState(positions, currentHp, remainingRespawnSeconds,
-                match.getNeutralMonsterStates(), match.getPhase(), match.getRemainingPhaseSeconds(),
-                match.getSafeZoneInset(), match.getResult()));
+                match.getNeutralMonsterStates(), playerProgress, remainingAbilityCooldownSeconds,
+                match.getGoldenRiftPosition().orElse(null), match.getGoldenRiftProgressPercent(), match.getPhase(),
+                match.getRemainingPhaseSeconds(), match.getSafeZoneInset(), match.getResult(),
+                match.getIceSealTargetPosition(nowNanos).orElse(null), match.getRecentAttacks(), mana,
+                match.getRemainingTyrantStrideCooldownSeconds(nowNanos), match.isTyrantStrideActive(nowNanos)));
     }
 
     private Optional<String> findPlayerName(String playerName) {

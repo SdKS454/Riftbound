@@ -20,14 +20,14 @@ public final class MessageCodec {
 
         // ByteBuffer - класс из nio для удобного чтения и записи байтов :)
         ByteBuffer body = StandardCharsets.UTF_8.newEncoder()
-                .encode(CharBuffer.wrap(message.getJson()));
+                .encode(CharBuffer.wrap(message.json()));
 
         int bodyLength = body.remaining();
 
         checkBodyLength(bodyLength);
 
         ByteBuffer frame = ByteBuffer.allocate(HEADER_SIZE_BYTES + bodyLength);
-        frame.putInt(message.getType().getCode());
+        frame.putInt(message.type().getCode());
         frame.putInt(bodyLength);
         frame.put(body);
 

@@ -29,6 +29,18 @@ public class BasicAttack {
         return true;
     }
 
+    BasicAttack withDamageBonus(double bonus) {
+        if (!Double.isFinite(bonus) || bonus <= 0) {
+            throw new IllegalArgumentException("The damage bonus must be finite and positive");
+        }
+
+        return new BasicAttack(damage + bonus, range);
+    }
+
+    BasicAttack withRange(double newRange) {
+        return new BasicAttack(damage, newRange);
+    }
+
     boolean canAttack(Health attacker, Health target, double distanceToTarget) {
 
         if (attacker == null || target == null) {

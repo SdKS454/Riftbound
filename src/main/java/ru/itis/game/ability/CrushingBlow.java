@@ -1,8 +1,8 @@
 package ru.itis.game.ability;
 
-import java.util.List;
-
 import ru.itis.game.Unit;
+
+import java.util.List;
 
 public class CrushingBlow {
 

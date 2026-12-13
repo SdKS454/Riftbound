@@ -7,7 +7,9 @@ public class Unit {
 
     private final PlayerMovement movement;
     private final Health health;
-    private final BasicAttack basicAttack;
+    private BasicAttack basicAttack;
+    private long speedBoostUntilNanos;
+    private double boostedSpeedMultiplier = 1.0;
 
     public Unit(PlayerMovement movement, Health health, BasicAttack basicAttack) {
 
@@ -32,6 +34,26 @@ public class Unit {
         movement.setPath(path);
     }
 
+    boolean dashTo(PlayerPosition target) {
+        if (target == null) {
+            throw new IllegalArgumentException("The dash target is required");
+        }
+
+        PlayerPosition start = getPosition();
+        double distance = Math.abs(target.row() - start.row())
+                + Math.abs(target.column() - start.column());
+        if (!Double.isFinite(distance)) {
+            throw new IllegalArgumentException("The dash distance must be finite");
+        }
+        if (!isAlive() || distance == 0) {
+            return false;
+        }
+
+        setMovementPath(List.of(target));
+        movement.move(distance);
+        return true;
+    }
+
     void advanceMovement(double stepDistance) {
 
         if (!Double.isFinite(stepDistance) || stepDistance < 0) {
@@ -39,8 +61,26 @@ public class Unit {
         }
 
         if (isAlive()) {
-            movement.move(stepDistance * movement.getSpeedMultiplier());
+            double speed = hasSpeedBoost(System.nanoTime()) ? boostedSpeedMultiplier : movement.getSpeedMultiplier();
+            movement.move(stepDistance * speed);
         }
+    }
+
+    void startSpeedBoost(double multiplier, long durationNanos, long nowNanos) {
+        boostedSpeedMultiplier = multiplier;
+        speedBoostUntilNanos = nowNanos + durationNanos;
+    }
+
+    boolean hasSpeedBoost(long nowNanos) {
+        return boostedSpeedMultiplier > 1 && speedBoostUntilNanos - nowNanos > 0;
+    }
+
+    double regenerateHealth(long nowNanos, long elapsedNanos, double limit) {
+        return health.regenerate(nowNanos, elapsedNanos, limit);
+    }
+
+    double getMaxHp() {
+        return health.getMaxHp();
     }
 
     public double getCurrentHp() {
@@ -49,6 +89,10 @@ public class Unit {
 
     public boolean isAlive() {
         return health.isAlive();
+    }
+
+    void increaseMaxHp(double amount) {
+        health.increaseMaxHp(amount);
     }
 
     void takeDamageFraction(double fraction) {
@@ -67,6 +111,7 @@ public class Unit {
     void resetAtFullHealth(PlayerPosition position) {
         movement.resetAt(position);
         health.restoreToMax();
+        boostedSpeedMultiplier = 1.0;
     }
 
     public boolean applySlow(double speedMultiplier, long durationMillis) {
@@ -77,6 +122,10 @@ public class Unit {
 
         movement.applySlow(speedMultiplier, durationMillis);
         return true;
+    }
+
+    void increaseBasicAttackDamage(double bonus) {
+        basicAttack = basicAttack.withDamageBonus(bonus);
     }
 
     boolean canAttack(Unit target) {
@@ -118,8 +167,8 @@ public class Unit {
         PlayerPosition position = getPosition();
         PlayerPosition targetPosition = target.getPosition();
 
-        double rowDifference = targetPosition.getRow() - position.getRow();
-        double columnDifference = targetPosition.getColumn() - position.getColumn();
+        double rowDifference = targetPosition.row() - position.row();
+        double columnDifference = targetPosition.column() - position.column();
         return Math.sqrt(rowDifference * rowDifference + columnDifference * columnDifference);
     }
 }

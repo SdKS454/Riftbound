@@ -8,11 +8,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import ru.itis.game.UnitType;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 public final class LobbyMessages {
 
@@ -245,12 +241,12 @@ public final class LobbyMessages {
 
     private JsonNode readBody(Message message, MessageType expectedType) {
 
-        if (message.getType() != expectedType) {
+        if (message.type() != expectedType) {
             throw new IllegalArgumentException("Expected message type " + expectedType);
         }
 
         try {
-            return mapper.readTree(message.getJson());
+            return mapper.readTree(message.json());
         } catch (JsonProcessingException exception) {
             throw new IllegalArgumentException("Invalid message JSON", exception);
         }

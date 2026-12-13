@@ -13,18 +13,8 @@ import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.Socket;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
-import java.util.concurrent.CancellationException;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
+import java.util.*;
+import java.util.concurrent.*;
 import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -129,7 +119,7 @@ public final class LobbyServer implements Closeable {
 
     public void submitHostMatchRequest(Message request) {
 
-        if (request == null || !isMatchRequest(request.getType())) {
+        if (request == null || !isMatchRequest(request.type())) {
             throw new IllegalArgumentException("Match request is required");
         }
 
@@ -281,7 +271,7 @@ public final class LobbyServer implements Closeable {
 
         Message response = joinHandler.handleJoin(request);
 
-        if (response.getType() == MessageType.JOIN_REJECTED) {
+        if (response.type() == MessageType.JOIN_REJECTED) {
             send(connection, response);
             closeSocket(connection);
             return;
@@ -300,7 +290,7 @@ public final class LobbyServer implements Closeable {
             return;
         }
 
-        MessageType type = message.getType();
+        MessageType type = message.type();
         if (type == MessageType.SELECT_CHARACTER) {
             handleGuestSelection(connection, player, message);
         } else if (type == MessageType.CANCEL_CHARACTER_SELECTION) {
@@ -314,7 +304,9 @@ public final class LobbyServer implements Closeable {
 
     private boolean isMatchRequest(MessageType type) {
         return type == MessageType.MOVE_REQUEST || type == MessageType.ATTACK_REQUEST
-                || type == MessageType.CIRCULAR_STRIKE_REQUEST;
+                || type == MessageType.CIRCULAR_STRIKE_REQUEST || type == MessageType.BUY_UPGRADE_REQUEST
+                || type == MessageType.CRUSHING_BLOW_REQUEST || type == MessageType.ICE_SEAL_REQUEST
+                || type == MessageType.SHADOW_STEP_REQUEST || type == MessageType.TYRANT_STRIDE_REQUEST;
     }
 
     private void handleMatchRequest(String player, Message request) {
@@ -432,7 +424,7 @@ public final class LobbyServer implements Closeable {
         Message state = matchSession.createStateMessage();
 
         synchronized (this) {
-            if (closed || state.getJson().equals(matchStateSnapshot.getJson())) {
+            if (closed || state.json().equals(matchStateSnapshot.json())) {
                 return;
             }
             matchStateSnapshot = state;

@@ -1,11 +1,8 @@
 package ru.itis.network.protocol;
 
-public final class Message {
+public record Message(MessageType type, String json) {
 
-    private final MessageType type;
-    private final String json;
-
-    public Message(MessageType type, String json) {
+    public Message {
 
         if (type == null) {
             throw new IllegalArgumentException("Message type is required");
@@ -15,15 +12,5 @@ public final class Message {
             throw new IllegalArgumentException("Message data is required");
         }
 
-        this.type = type;
-        this.json = json;
-    }
-
-    public MessageType getType() {
-        return type;
-    }
-
-    public String getJson() {
-        return json;
     }
 }

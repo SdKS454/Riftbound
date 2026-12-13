@@ -23,6 +23,18 @@ public class PlayerGold {
         gold += amount;
     }
 
+    boolean trySpendGold(int price) {
+        if (price <= 0) {
+            throw new IllegalArgumentException("The price must be positive");
+        }
+        if (gold < price) {
+            return false;
+        }
+
+        gold -= price;
+        return true;
+    }
+
     public void applyDeathPenalty() {
         gold -= gold / DEATH_LOSS_DIVISOR;
     }

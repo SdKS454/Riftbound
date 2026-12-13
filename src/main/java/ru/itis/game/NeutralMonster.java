@@ -1,11 +1,15 @@
 package ru.itis.game;
 
+import ru.itis.game.ability.CrushingBlow;
+import ru.itis.game.ability.IceSeal;
+
 import java.util.List;
 import java.util.Optional;
 
 public class NeutralMonster {
 
     private static final long NANOS_PER_MILLISECOND = 1_000_000L;
+    private static final long RESPAWN_DELAY_NANOS = 30_000_000_000L;
 
     private final Unit unit;
     private final PathFinder pathFinder;
@@ -19,6 +23,8 @@ public class NeutralMonster {
     private PlayerPosition chaseBoundary;
     private boolean hasAttacked;
     private long lastAttackNanos;
+    private PlayerPosition lastAttackTargetPosition;
+    private Long deathAtNanos;
 
     public NeutralMonster(Unit unit, PathFinder pathFinder, double detectionRange) {
         this(unit, pathFinder, detectionRange, Double.MAX_VALUE);
@@ -43,7 +49,16 @@ public class NeutralMonster {
         this.detectionRange = detectionRange;
         this.maxDistanceFromCamp = maxDistanceFromCamp;
         PlayerPosition position = unit.getPosition();
-        this.campPosition = new PlayerPosition(toCellIndex(position.getRow()), toCellIndex(position.getColumn()));
+        this.campPosition = new PlayerPosition(toCellIndex(position.row()), toCellIndex(position.column()));
+    }
+
+    private static boolean isAt(PlayerPosition position, PlayerPosition destination) {
+        return position.row() == destination.row() && position.column() == destination.column();
+    }
+
+    private static int toCellIndex(double coordinate) {
+        long rounded = Math.round(coordinate);
+        return rounded >= 0 && rounded <= Integer.MAX_VALUE ? (int) rounded : -1;
     }
 
     public Optional<Unit> findTarget(List<Unit> candidates) {
@@ -95,11 +110,41 @@ public class NeutralMonster {
         return unit.getCurrentHp();
     }
 
+    PlayerPosition getLastAttackTargetPosition() {
+        return lastAttackTargetPosition;
+    }
+
+    void markKilled(long nowNanos) {
+        deathAtNanos = nowNanos;
+        clearTargeting();
+    }
+
+    void respawnIfReady(long nowNanos) {
+        if (deathAtNanos != null && nowNanos - deathAtNanos >= RESPAWN_DELAY_NANOS) {
+            unit.respawnAt(campPosition);
+            deathAtNanos = null;
+        }
+    }
+
     boolean tryReceiveAttack(Unit attacker) {
         if (attacker == null) {
             throw new IllegalArgumentException("The attacker is required");
         }
         return attacker.tryAttack(unit);
+    }
+
+    boolean tryReceiveIceSeal(Unit caster, IceSeal iceSeal) {
+        if (iceSeal == null) {
+            throw new IllegalArgumentException("The ice seal is required");
+        }
+        return iceSeal.use(caster, unit);
+    }
+
+    boolean tryReceiveCrushingBlow(Unit caster, CrushingBlow crushingBlow) {
+        if (crushingBlow == null) {
+            throw new IllegalArgumentException("The crushing blow is required");
+        }
+        return crushingBlow.use(caster, List.of(unit)) > 0;
     }
 
     private boolean update(List<Unit> candidates, double stepDistance, long attackCooldownNanos) {
@@ -113,11 +158,7 @@ public class NeutralMonster {
         }
 
         if (!unit.isAlive()) {
-            destinationRow = -1;
-            destinationColumn = -1;
-            returningToCamp = false;
-            chaseBoundary = null;
-            hasAttacked = false;
+            clearTargeting();
             return false;
         }
 
@@ -130,6 +171,15 @@ public class NeutralMonster {
         updateMovementPath(destination, target != null);
         unit.advanceMovement(stepDistance);
         return false;
+    }
+
+    private void clearTargeting() {
+        destinationRow = -1;
+        destinationColumn = -1;
+        chasingDestination = false;
+        returningToCamp = false;
+        chaseBoundary = null;
+        hasAttacked = false;
     }
 
     private Optional<Unit> selectTarget(List<Unit> candidates) {
@@ -151,6 +201,7 @@ public class NeutralMonster {
         if (!unit.tryAttack(target)) {
             return false;
         }
+        lastAttackTargetPosition = target.getPosition();
 
         lastAttackNanos = System.nanoTime();
         hasAttacked = true;
@@ -163,8 +214,8 @@ public class NeutralMonster {
     }
 
     private void updateMovementPath(PlayerPosition destination, boolean chasing) {
-        int row = toCellIndex(destination.getRow());
-        int column = toCellIndex(destination.getColumn());
+        int row = toCellIndex(destination.row());
+        int column = toCellIndex(destination.column());
 
         if (row == destinationRow && column == destinationColumn && chasing == chasingDestination) {
             return;
@@ -198,16 +249,7 @@ public class NeutralMonster {
     }
 
     private double distanceFromCamp(PlayerPosition position) {
-        return Math.hypot(position.getRow() - campPosition.getRow(), position.getColumn() - campPosition.getColumn());
-    }
-
-    private static boolean isAt(PlayerPosition position, PlayerPosition destination) {
-        return position.getRow() == destination.getRow() && position.getColumn() == destination.getColumn();
-    }
-
-    private static int toCellIndex(double coordinate) {
-        long rounded = Math.round(coordinate);
-        return rounded >= 0 && rounded <= Integer.MAX_VALUE ? (int) rounded : -1;
+        return Math.hypot(position.row() - campPosition.row(), position.column() - campPosition.column());
     }
 
     private boolean isOnFirstSegment(PlayerPosition position, List<PlayerPosition> path) {
@@ -218,9 +260,9 @@ public class NeutralMonster {
 
         PlayerPosition start = path.get(0);
         PlayerPosition end = path.get(1);
-        return position.getRow() >= Math.min(start.getRow(), end.getRow())
-                && position.getRow() <= Math.max(start.getRow(), end.getRow())
-                && position.getColumn() >= Math.min(start.getColumn(), end.getColumn())
-                && position.getColumn() <= Math.max(start.getColumn(), end.getColumn());
+        return position.row() >= Math.min(start.row(), end.row())
+                && position.row() <= Math.max(start.row(), end.row())
+                && position.column() >= Math.min(start.column(), end.column())
+                && position.column() <= Math.max(start.column(), end.column());
     }
 }

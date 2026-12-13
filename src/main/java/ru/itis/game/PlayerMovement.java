@@ -86,8 +86,8 @@ public class PlayerMovement {
         while (distance > 0 && !remainingPath.isEmpty()) {
 
             PlayerPosition target = remainingPath.getFirst();
-            double rowDifference = target.getRow() - position.getRow();
-            double columnDifference = target.getColumn() - position.getColumn();
+            double rowDifference = target.row() - position.row();
+            double columnDifference = target.column() - position.column();
             double distanceToTarget = Math.abs(rowDifference) + Math.abs(columnDifference);
 
             if (distance >= distanceToTarget) {
@@ -99,8 +99,8 @@ public class PlayerMovement {
                 // тут просто проходим сколько можем до пути не до конца
                 // доля оставшегося пути
                 double fraction = distance / distanceToTarget;
-                double row = position.getRow() + rowDifference * fraction;
-                double column = position.getColumn() + columnDifference * fraction;
+                double row = position.row() + rowDifference * fraction;
+                double column = position.column() + columnDifference * fraction;
                 position = new PlayerPosition(row, column);
                 return;
             }

@@ -29,10 +29,10 @@ class MessageCodecTest {
         Message first = MessageCodec.read(input);
         Message second = MessageCodec.read(input);
 
-        assertEquals(joinRequest.getType(), first.getType());
-        assertEquals(joinRequest.getJson(), first.getJson());
-        assertEquals(lobbyState.getType(), second.getType());
-        assertEquals(lobbyState.getJson(), second.getJson());
+        assertEquals(joinRequest.type(), first.type());
+        assertEquals(joinRequest.json(), first.json());
+        assertEquals(lobbyState.type(), second.type());
+        assertEquals(lobbyState.json(), second.json());
     }
 
     @Test

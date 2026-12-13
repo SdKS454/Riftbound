@@ -1,19 +1,33 @@
 {
   "KAEL": {
     "maxHp": 700,
-    "circularStrike": { "damage": 50, "radius": 1.5 }
+    "circularStrike": {
+      "damage": 50,
+      "radius": 1.5
+    }
   },
   "LYRA": {
     "maxHp": 450,
-    "shadowStep": { "maxDistance": 2 }
+    "shadowStep": {
+      "maxDistance": 2
+    }
   },
   "EIRA": {
     "maxHp": 420,
-    "iceSeal": { "range": 3, "speedMultiplier": 0.5, "durationMillis": 2000 }
+    "iceSeal": {
+      "range": 3,
+      "speedMultiplier": 0.5,
+      "durationMillis": 2000
+    }
   },
   "MORGAT": {
     "maxHp": 2700,
-    "crushingBlow": { "damage": 20, "radius": 2, "speedMultiplier": 0.7, "durationMillis": 2000 }
+    "crushingBlow": {
+      "damage": 20,
+      "radius": 2,
+      "speedMultiplier": 0.7,
+      "durationMillis": 2000
+    }
   },
   "HERO_PROGRESSION": {
     "experiencePerLevel": 100

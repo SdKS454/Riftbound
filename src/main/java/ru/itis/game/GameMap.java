@@ -21,9 +21,7 @@ public class GameMap {
                 throw new IllegalArgumentException("All map rows must have the same length");
             }
 
-            for (int column = 0; column < columnCount; column++) {
-                this.walkableCells[row][column] = walkableCells[row][column];
-            }
+            System.arraycopy(walkableCells[row], 0, this.walkableCells[row], 0, columnCount);
         }
     }
 

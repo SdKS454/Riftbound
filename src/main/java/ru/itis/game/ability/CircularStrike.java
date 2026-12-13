@@ -1,10 +1,10 @@
 package ru.itis.game.ability;
 
-import java.util.ArrayList;
-import java.util.List;
-
 import ru.itis.game.BasicAttack;
 import ru.itis.game.Unit;
+
+import java.util.ArrayList;
+import java.util.List;
 
 public class CircularStrike {
 

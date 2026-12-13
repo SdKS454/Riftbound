@@ -1,8 +1,6 @@
-import org.gradle.kotlin.dsl.dependencies
-import org.gradle.kotlin.dsl.repositories
-
 plugins {
     id("java")
+    id("info.solidsoft.pitest") version "1.19.0"
 }
 
 group = "ru.itis"
@@ -32,4 +30,8 @@ tasks.withType<JavaCompile>().configureEach {
 
 tasks.test {
     useJUnitPlatform()
+}
+
+pitest {
+    junit5PluginVersion.set("1.2.2")
 }

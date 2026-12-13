@@ -3,11 +3,7 @@ package ru.itis.network.lobby;
 import ru.itis.game.MatchPhase;
 import ru.itis.game.UnitType;
 import ru.itis.network.TcpClient;
-import ru.itis.network.protocol.LobbyMessages;
-import ru.itis.network.protocol.MatchMessages;
-import ru.itis.network.protocol.Message;
-import ru.itis.network.protocol.MessageCodec;
-import ru.itis.network.protocol.MessageType;
+import ru.itis.network.protocol.*;
 
 import java.io.Closeable;
 import java.io.IOException;
@@ -63,9 +59,29 @@ public final class LobbyClient implements Closeable {
         sendMessage(matchMessages.createCircularStrikeRequest(phase));
     }
 
+    public void sendCrushingBlowRequest(MatchPhase phase) throws IOException {
+        sendMessage(matchMessages.createCrushingBlowRequest(phase));
+    }
+
+    public void sendTyrantStrideRequest(MatchPhase phase) throws IOException {
+        sendMessage(matchMessages.createTyrantStrideRequest(phase));
+    }
+
+    public void sendIceSealRequest(Integer monsterIndex, MatchPhase phase) throws IOException {
+        sendMessage(matchMessages.createIceSealRequest(monsterIndex, phase));
+    }
+
+    public void sendShadowStepRequest(int row, int column, MatchPhase phase) throws IOException {
+        sendMessage(matchMessages.createShadowStepRequest(row, column, phase));
+    }
+
+    public void sendBuyUpgradeRequest(String upgrade, MatchPhase phase) throws IOException {
+        sendMessage(matchMessages.createBuyUpgradeRequest(upgrade, phase));
+    }
+
     public Message readInitialLobbyState() throws IOException {
         Message response = readLobbyMessage();
-        if (response.getType() != MessageType.LOBBY_STATE) {
+        if (response.type() != MessageType.LOBBY_STATE) {
             throw new IOException("Сервер не подтвердил вход в лобби.");
         }
 
@@ -76,7 +92,7 @@ public final class LobbyClient implements Closeable {
     public Message readLobbyMessage() throws IOException {
 
         Message response = MessageCodec.read(client.getSocket().getInputStream());
-        MessageType type = response.getType();
+        MessageType type = response.type();
 
         if (type == MessageType.JOIN_REJECTED) {
             try {

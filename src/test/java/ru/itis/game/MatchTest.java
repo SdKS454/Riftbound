@@ -6,9 +6,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class MatchTest {
 
@@ -28,7 +26,7 @@ class MatchTest {
         assertTrue(match.move(UnitType.KAEL, 0, 2));
         match.advanceMovement(0.25);
 
-        assertEquals(0.5, match.getPosition(UnitType.KAEL).getColumn());
+        assertEquals(0.5, match.getPosition(UnitType.KAEL).column());
     }
 
     @Test
@@ -44,8 +42,8 @@ class MatchTest {
 
         match.advanceMovement(1.75);
         PlayerPosition position = match.getPosition(UnitType.KAEL);
-        assertEquals(0.0, position.getRow());
-        assertEquals(2.0, position.getColumn());
+        assertEquals(0.0, position.row());
+        assertEquals(2.0, position.column());
         assertTrue(match.attack(UnitType.KAEL, UnitType.MORGAT));
         assertEquals(bossHp - ATTACK_DAMAGE, match.getCurrentHp(UnitType.MORGAT));
     }
@@ -63,6 +61,89 @@ class MatchTest {
         assertFalse(match.attack(UnitType.LYRA, UnitType.MORGAT));
 
         assertEquals(bossHp - 2 * ATTACK_DAMAGE, match.getCurrentHp(UnitType.MORGAT));
+    }
+
+    @Test
+    void rejectsCircularStrikeDuringCooldown() {
+        Match match = createMatch();
+
+        assertTrue(match.useCircularStrike(UnitType.KAEL));
+        double bossHpAfterStrike = match.getCurrentHp(UnitType.MORGAT);
+
+        assertFalse(match.useCircularStrike(UnitType.KAEL));
+        assertEquals(bossHpAfterStrike, match.getCurrentHp(UnitType.MORGAT), HP_DELTA);
+    }
+
+    @Test
+    void missedCircularStrikeStartsCooldown() {
+        Match match = createMatch();
+        double bossHp = match.getCurrentHp(UnitType.MORGAT);
+        assertTrue(match.move(UnitType.MORGAT, 0, 2));
+        match.advanceMovement(1);
+
+        long beforeStrikeNanos = System.nanoTime();
+        boolean hit = match.useCircularStrike(UnitType.KAEL);
+        long afterStrikeNanos = System.nanoTime();
+
+        assertFalse(hit);
+        assertEquals(bossHp, match.getCurrentHp(UnitType.MORGAT), HP_DELTA);
+
+        long expectedCooldownNanos = 5_000 * NANOS_PER_MILLISECOND;
+        assertEquals(5, match.getRemainingCircularStrikeCooldownSeconds(beforeStrikeNanos));
+        assertTrue(match.getRemainingCircularStrikeCooldownSeconds(beforeStrikeNanos + expectedCooldownNanos - 1) > 0);
+        assertEquals(0, match.getRemainingCircularStrikeCooldownSeconds(afterStrikeNanos + expectedCooldownNanos));
+    }
+
+    @Test
+    void morgatBasicAttackDealsFortyDamage() {
+        Match match = createMatch();
+        double kaelHp = match.getCurrentHp(UnitType.KAEL);
+
+        assertTrue(match.attack(UnitType.MORGAT, UnitType.KAEL));
+
+        assertEquals(kaelHp - 40, match.getCurrentHp(UnitType.KAEL), HP_DELTA);
+    }
+
+    @Test
+    void crushingBlowDamagesHeroesWithinRange() {
+        Match match = createMatch();
+        assertTrue(match.move(UnitType.MORGAT, 0, 0));
+        match.advanceMovement(1);
+
+        double kaelHp = match.getCurrentHp(UnitType.KAEL);
+        double lyraHp = match.getCurrentHp(UnitType.LYRA);
+        double eiraHp = match.getCurrentHp(UnitType.EIRA);
+        double expectedDamage = 20;
+
+        assertTrue(match.useCrushingBlow(UnitType.MORGAT));
+
+        assertEquals(kaelHp - expectedDamage, match.getCurrentHp(UnitType.KAEL), HP_DELTA);
+        assertEquals(lyraHp - expectedDamage, match.getCurrentHp(UnitType.LYRA), HP_DELTA);
+        assertEquals(eiraHp, match.getCurrentHp(UnitType.EIRA), HP_DELTA);
+    }
+
+    @Test
+    void iceSealSlowsMorgatWithoutDamage() {
+        Match match = createMatch();
+        double bossHp = match.getCurrentHp(UnitType.MORGAT);
+        assertTrue(match.move(UnitType.MORGAT, 0, 2));
+
+        assertTrue(match.useIceSeal(UnitType.EIRA));
+        match.advanceMovement(1);
+
+        assertEquals(1.5, match.getPosition(UnitType.MORGAT).column(), HP_DELTA);
+        assertEquals(bossHp, match.getCurrentHp(UnitType.MORGAT), HP_DELTA);
+    }
+
+    @Test
+    void iceSealOnMonsterStartsCooldownForMorgat() {
+        Match match = createMatch(new BasicAttack(ATTACK_DAMAGE, 1), List.of(new PlayerPosition(0, 2)));
+
+        long beforeCastNanos = System.nanoTime();
+        assertTrue(match.useIceSealOnMonster(UnitType.EIRA, 0));
+
+        assertFalse(match.useIceSeal(UnitType.EIRA));
+        assertEquals(5, match.getRemainingIceSealCooldownSeconds(beforeCastNanos));
     }
 
     @Test
@@ -118,9 +199,50 @@ class MatchTest {
         assertTrue(match.attackNeutralMonster(UnitType.EIRA, 1));
         assertTrue(match.attackNeutralMonster(UnitType.MORGAT, 1));
         assertEquals(100L, match.getGold(UnitType.MORGAT));
-        assertEquals(0L, match.getExperience(UnitType.MORGAT));
+        assertEquals(200L, match.getExperience(UnitType.MORGAT));
         assertEquals(0L, match.getGold(UnitType.EIRA));
         assertEquals(0L, match.getExperience(UnitType.EIRA));
+    }
+
+    @Test
+    void rejectsUpgradesWithoutGold() {
+        Match match = createMatch();
+        double initialHp = match.getCurrentHp(UnitType.KAEL);
+
+        assertFalse(match.buyHealthUpgrade(UnitType.KAEL));
+        assertFalse(match.buyDamageUpgrade(UnitType.KAEL));
+        assertEquals(0L, match.getGold(UnitType.KAEL));
+        assertEquals(initialHp, match.getCurrentHp(UnitType.KAEL));
+    }
+
+    @Test
+    void keepsPurchasedHealthOnFinalArena() {
+        Match match = createMatch(new BasicAttack(100, 1), List.of(new PlayerPosition(0, 0)));
+        double fullHp = match.getCurrentHp(UnitType.KAEL);
+
+        match.advanceTick(0, 0);
+        double damagedHp = match.getCurrentHp(UnitType.KAEL);
+        assertTrue(damagedHp < fullHp);
+        assertTrue(match.attackNeutralMonster(UnitType.KAEL, 0));
+
+        assertEquals(100L, match.getGold(UnitType.KAEL));
+        assertTrue(match.buyHealthUpgrade(UnitType.KAEL));
+        assertEquals(0L, match.getGold(UnitType.KAEL));
+        assertEquals(damagedHp + 50, match.getCurrentHp(UnitType.KAEL));
+
+        match.advanceTick(0, DEVELOPMENT_END_MILLIS * NANOS_PER_MILLISECOND);
+        assertEquals(MatchPhase.FINAL_PREPARATION, match.getPhase());
+        assertEquals(fullHp + 50, match.getCurrentHp(UnitType.KAEL));
+    }
+
+    @Test
+    void spendsEarnedGoldOnDamageUpgrade() {
+        Match match = createMatch(new BasicAttack(100, 1), List.of(new PlayerPosition(0, 1)));
+        assertTrue(match.attackNeutralMonster(UnitType.MORGAT, 0));
+        assertEquals(100L, match.getGold(UnitType.MORGAT));
+
+        assertTrue(match.buyDamageUpgrade(UnitType.MORGAT));
+        assertEquals(0L, match.getGold(UnitType.MORGAT));
     }
 
     @Test
@@ -132,7 +254,7 @@ class MatchTest {
         assertTrue(match.move(UnitType.MORGAT, 0, 2));
         advanceFinalTick(match, 0.25, 30_250);
 
-        assertEquals(5.75, match.getPosition(UnitType.MORGAT).getColumn());
+        assertEquals(5.75, match.getPosition(UnitType.MORGAT).column());
         assertEquals(bossHp * 0.98, match.getCurrentHp(UnitType.MORGAT), HP_DELTA);
     }
 
